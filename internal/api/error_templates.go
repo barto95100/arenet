@@ -63,11 +63,12 @@ func isBuiltinTemplateID(id string) bool {
 // renders this as a dash, signalling "not a real DB row".
 func builtinErrorTemplateResponse() errorTemplateResponse {
 	return errorTemplateResponse{
-		ID:          builtinTemplateID,
-		Name:        "Arenet default",
-		Description: "Built-in branded default. Read-only. Duplicate to customise.",
-		Pages:       caddymgr.ArenetDefaultErrorPagesMap(),
-		IsBuiltin:   true,
+		ID:           builtinTemplateID,
+		Name:         "Arenet default",
+		Description:  "Built-in branded default. Read-only. Duplicate to customise.",
+		Pages:        caddymgr.ArenetDefaultErrorPagesMap(),
+		IsBuiltin:    true,
+		AccessDenied: caddymgr.ArenetDefaultAccessDeniedPage(),
 	}
 }
 
@@ -105,6 +106,10 @@ type errorTemplateRequest struct {
 	// the flag above, which only governs the body served for a host
 	// matching no route at all.
 	IsRouteDefault bool `json:"isRouteDefault,omitempty"`
+	// AccessDenied (#362) — body served to a CrowdSec-banned client in
+	// place of the generic 403. Empty → the built-in "Accès restreint"
+	// page is used.
+	AccessDenied string `json:"accessDenied,omitempty"`
 }
 
 // errorTemplateResponse is the wire shape returned by GET / list.
@@ -129,6 +134,9 @@ type errorTemplateResponse struct {
 	// the flag above, which only governs the body served for a host
 	// matching no route at all.
 	IsRouteDefault bool `json:"isRouteDefault,omitempty"`
+	// AccessDenied (#362) — the custom "Access Denied" body, mirrored
+	// from storage so the editor can render it in its own tab.
+	AccessDenied string `json:"accessDenied,omitempty"`
 }
 
 func errorTemplateToResponse(t storage.ErrorPageTemplate) errorTemplateResponse {
@@ -145,6 +153,7 @@ func errorTemplateToResponse(t storage.ErrorPageTemplate) errorTemplateResponse 
 		UpdatedAt:         t.UpdatedAt,
 		IsCatchallDefault: t.IsCatchallDefault,
 		IsRouteDefault:    t.IsRouteDefault,
+		AccessDenied:      t.AccessDenied,
 	}
 }
 
@@ -203,6 +212,7 @@ func (h *Handler) createErrorTemplate(w http.ResponseWriter, r *http.Request) {
 		Pages:             req.Pages,
 		IsCatchallDefault: req.IsCatchallDefault,
 		IsRouteDefault:    req.IsRouteDefault,
+		AccessDenied:      req.AccessDenied,
 	}
 	created, err := h.store.CreateErrorPageTemplate(r.Context(), t)
 	if err != nil {
@@ -270,6 +280,7 @@ func (h *Handler) updateErrorTemplate(w http.ResponseWriter, r *http.Request) {
 		Pages:             req.Pages,
 		IsCatchallDefault: req.IsCatchallDefault,
 		IsRouteDefault:    req.IsRouteDefault,
+		AccessDenied:      req.AccessDenied,
 	}
 	updated, err := h.store.UpdateErrorPageTemplate(r.Context(), t)
 	if err != nil {

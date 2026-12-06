@@ -71,6 +71,12 @@ export interface ErrorTemplate {
 	 * template in the resolution order, so an explicit choice still wins.
 	 */
 	isRouteDefault?: boolean;
+	/**
+	 * #362 — custom "Access Denied" body served to a CrowdSec-banned
+	 * client in place of the generic 403. Empty/absent → the built-in
+	 * "Accès restreint" page is used. Edited in its own editor tab.
+	 */
+	accessDenied?: string;
 }
 
 /**
@@ -104,6 +110,10 @@ export interface ErrorTemplateRequest {
 	 * template in the resolution order, so an explicit choice still wins.
 	 */
 	isRouteDefault?: boolean;
+	/**
+	 * #362 — custom "Access Denied" body (see ErrorTemplate.accessDenied).
+	 */
+	accessDenied?: string;
 }
 
 /**
@@ -217,6 +227,35 @@ export const ERROR_PAGE_PLACEHOLDERS: PlaceholderDef[] = [
 		example: 'arenet-prod-01'
 	}
 ];
+
+/**
+ * #362 — placeholders available ONLY in the "Access Denied" template,
+ * injected by the arenet_access_denied handler for a CrowdSec-banned
+ * client. The {arenet.ban.*} values resolve per-request at serve time;
+ * the {arenet.contact.*} values come from the operator's config
+ * (ARENET_CONTACT_EMAIL / ARENET_CONTACT_FORM_URL) and resolve at
+ * Caddy-config build time.
+ */
+export const ACCESS_DENIED_PLACEHOLDERS: PlaceholderDef[] = [
+	{ token: '{arenet.ban.scenario}', label: 'Ban scenario (CrowdSec)', example: 'crowdsecurity/http-probing' },
+	{ token: '{arenet.ban.remaining}', label: 'Time left before the ban expires', example: '23h 45min' },
+	{ token: '{arenet.ban.expires_at}', label: 'Ban expiry timestamp', example: '2026-12-07 11:30 UTC' },
+	{ token: '{arenet.ban.created_at}', label: 'When the ban was recorded', example: '2026-12-06 11:45 UTC' },
+	{ token: '{arenet.ban.ip}', label: 'Banned client IP', example: '203.0.113.7' },
+	{ token: '{arenet.contact.email}', label: 'Operator contact email (config)', example: 'abuse@example.com' },
+	{ token: '{arenet.contact.form_url}', label: 'Ban-appeal form URL (config)', example: 'https://example.com/appeal' }
+];
+
+/**
+ * #362 — literal comment markers delimiting the optional "contact us"
+ * block in an Access Denied template. When BOTH contact config values
+ * are empty the whole region BETWEEN these markers (inclusive) is
+ * removed at Caddy-config build time, so no dangling CTA renders. They
+ * are plain HTML comments — no code execution. Documented for operators
+ * in the editor note (i18n errorPages.accessDenied.markersNote).
+ */
+export const CONTACT_MARKER_OPEN = '<!--arenet:contact-->';
+export const CONTACT_MARKER_CLOSE = '<!--/arenet:contact-->';
 
 /**
  * API client surface for error-page templates. Symmetrical with the

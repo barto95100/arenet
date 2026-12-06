@@ -117,6 +117,37 @@ func TestErrorTemplate_POST_RejectsEmptyName(t *testing.T) {
 	}
 }
 
+// TestErrorTemplate_AccessDenied_WireRoundTrip pins #362: the
+// accessDenied field must survive POST → GET through the API DTOs. A
+// field present in storage but dropped from the request/response DTO is
+// the camelCase-mismatch class the typed tests miss (see
+// test-the-wire-not-the-struct).
+func TestErrorTemplate_AccessDenied_WireRoundTrip(t *testing.T) {
+	env := newTestEnv(t, false)
+	body := `{"name":"banned","pages":{"403":"<h1>x</h1>"},"accessDenied":"<h1>Accès restreint</h1><p>{arenet.ban.scenario}</p>"}`
+	post := httptest.NewRequest(http.MethodPost, "/api/v1/error-templates", strings.NewReader(body))
+	post.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	env.router.ServeHTTP(rec, post)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body)
+	}
+	var created errorTemplateResponse
+	_ = json.NewDecoder(rec.Body).Decode(&created)
+	if !strings.Contains(created.AccessDenied, "Accès restreint") {
+		t.Errorf("accessDenied dropped in create response: %q", created.AccessDenied)
+	}
+
+	get := httptest.NewRequest(http.MethodGet, "/api/v1/error-templates/"+created.ID, nil)
+	rec = httptest.NewRecorder()
+	env.router.ServeHTTP(rec, get)
+	var got errorTemplateResponse
+	_ = json.NewDecoder(rec.Body).Decode(&got)
+	if !strings.Contains(got.AccessDenied, "{arenet.ban.scenario}") {
+		t.Errorf("accessDenied not persisted/returned via API: %q", got.AccessDenied)
+	}
+}
+
 func TestErrorTemplate_PUT_RoundTrip(t *testing.T) {
 	env := newTestEnv(t, false)
 	// Create.

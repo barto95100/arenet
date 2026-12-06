@@ -24,6 +24,7 @@ import (
 
 	"github.com/microcosm-cc/bluemonday"
 
+	"github.com/barto95100/arenet/internal/accessdenied"
 	"github.com/barto95100/arenet/internal/errorvars"
 	"github.com/barto95100/arenet/internal/storage"
 )
@@ -331,6 +332,14 @@ func ArenetDefaultErrorPagesMap() map[int]string {
 	return out
 }
 
+// ArenetDefaultAccessDeniedPage returns the built-in "Accès restreint"
+// body (#362), so the API's virtual "arenet-default" template entry can
+// surface it and an operator can duplicate-then-customise it. The const
+// is unexported (single source of truth); this is the read accessor.
+func ArenetDefaultAccessDeniedPage() string {
+	return arenetDefaultAccessDeniedPage
+}
+
 // arenetDefaultErrorPages is the built-in fallback used when no
 // template / override matches. Slate dark theme matching the
 // Arenet brand. Operators get a recognisable Arenet-branded page
@@ -434,6 +443,81 @@ var arenetGenericErrorPage = fmt.Sprintf(`<!doctype html>
 </div>
 </body>
 </html>`, "Request could not be completed", "The server or an upstream service returned an error for this request.")
+
+// arenetDefaultAccessDeniedPage is the built-in branded "Accès
+// restreint" body (#362, D8 on-by-default) rendered by the
+// arenet_access_denied handler to a client with an ACTIVE CrowdSec ban,
+// in place of the generic 403. Slate theme matching the other built-ins.
+//
+// Placeholders: the {arenet.ban.*} tokens are in TEXT position so they
+// survive SanitizeErrorPageBody and are expanded at serve time by the
+// handler. The contact block sits between the arenet:contact markers and
+// uses {arenet.contact.*}; both the markers and the contact tokens are
+// resolved at EMIT by accessdenied.ResolveContact BEFORE sanitize (so
+// the form_url survives in the href — bluemonday would otherwise
+// URL-encode a {placeholder} there). {http.request.uuid} is on the F42
+// safe allowlist.
+const arenetDefaultAccessDeniedPage = `<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accès restreint · Arenet</title>
+<style>
+  body { background:#0d1117; color:#c9d1d9; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif; margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+  .card { max-width:560px; text-align:center; }
+  .code { font-family:"SF Mono",Menlo,Consolas,monospace; font-size:96px; font-weight:600; color:#f85149; margin:0; line-height:1; letter-spacing:-2px; }
+  h1 { font-size:24px; font-weight:500; margin:16px 0 8px; color:#f0f6fc; }
+  p { color:#8b949e; line-height:1.5; margin:8px 0; }
+  .info { margin:20px auto 0; padding:14px 18px; max-width:420px; text-align:left; background:#161b22; border:1px solid #21262d; border-radius:8px; font-size:13px; }
+  .info p { margin:4px 0; color:#c9d1d9; }
+  .cta { margin-top:20px; }
+  .meta { margin-top:32px; padding-top:16px; border-top:1px solid #21262d; color:#6e7681; font-size:12px; font-family:"SF Mono",Menlo,Consolas,monospace; }
+  a { color:#58a6ff; text-decoration:none; }
+</style>
+</head>
+<body>
+<div class="card">
+  <p class="code">403</p>
+  <h1>Accès restreint</h1>
+  <p>Votre adresse IP a été temporairement restreinte suite à une activité suspecte détectée par notre système de protection.</p>
+  <div class="info">
+    <p>Raison : {arenet.ban.scenario}</p>
+    <p>Détectée le : {arenet.ban.created_at}</p>
+    <p>Cette restriction expirera automatiquement dans {arenet.ban.remaining} (le {arenet.ban.expires_at}).</p>
+  </div>
+  <!--arenet:contact--><p class="cta">Si vous pensez qu'il s'agit d'une erreur, <a href="{arenet.contact.form_url}">contactez-nous</a>. ({arenet.contact.email})</p><!--/arenet:contact-->
+  <div class="meta">
+    {arenet.ban.ip} · request id: {http.request.uuid}<br>
+    <a href="https://github.com/barto95100/arenet">powered by Arenet</a>
+  </div>
+</div>
+</body>
+</html>`
+
+// resolveAccessDeniedBody returns the RAW (un-sanitized, contact-
+// unresolved) access-denied template body for a route (#362):
+//  1. the route's chosen template's AccessDenied, if non-empty;
+//  2. else the route-default template's AccessDenied, if non-empty;
+//  3. else the built-in arenetDefaultAccessDeniedPage.
+//
+// The caller resolves the contact block (accessdenied.ResolveContact)
+// and sanitizes (SanitizeErrorPageBody). There is no per-route override
+// layer for access-denied — it is a template-level field only (#362
+// scope lock).
+func resolveAccessDeniedBody(route storage.Route, templates map[string]storage.ErrorPageTemplate) string {
+	if route.ErrorPageTemplateID != "" {
+		if tmpl, ok := templates[route.ErrorPageTemplateID]; ok && tmpl.AccessDenied != "" {
+			return tmpl.AccessDenied
+		}
+	}
+	for _, t := range templates {
+		if t.IsRouteDefault && t.AccessDenied != "" {
+			return t.AccessDenied
+		}
+	}
+	return arenetDefaultAccessDeniedPage
+}
 
 // postSanitize re-prepends the `<!doctype html>` declaration
 // that bluemonday strips by design (sanitize.go:241 — "DocType
@@ -567,7 +651,7 @@ func routeDefaultErrorPage(templates map[string]storage.ErrorPageTemplate, code 
 // The two fields AND-combine inside one matcherSet per Caddy
 // docs. One code per route = trivial expressions + the operator
 // can disable a single code without affecting the others.
-func buildErrorRoutesForRoute(route storage.Route, templates map[string]storage.ErrorPageTemplate, logger *slog.Logger) []httpRoute {
+func buildErrorRoutesForRoute(route storage.Route, templates map[string]storage.ErrorPageTemplate, contactEmail, contactFormURL string, logger *slog.Logger) []httpRoute {
 	// AllHosts always returns at least [Host] (possibly "") so we
 	// check Host explicitly. A route without a Host shouldn't have
 	// made it past storage validation, but defence-in-depth keeps
@@ -595,25 +679,37 @@ func buildErrorRoutesForRoute(route storage.Route, templates map[string]storage.
 			continue
 		}
 		clean := SanitizeErrorPageBody(body)
+		// #367: set the HTML-escaped {arenet.request.*} placeholders on
+		// the Replacer BEFORE static_response expands the body.
+		handle := []map[string]any{{"handler": errorvars.HandlerName}}
+		// #362: on the 403 route, slot the access-denied handler between
+		// error_vars and static_response. On an active CrowdSec ban it
+		// serves the branded "Accès restreint" body and finalises; on no
+		// ban it falls through to the generic 403 static_response below.
+		// Contact is resolved at EMIT (ResolveContact) before sanitize —
+		// see the accessdenied.Handler doc for why not at runtime.
+		if code == 403 {
+			adBody := SanitizeErrorPageBody(accessdenied.ResolveContact(
+				resolveAccessDeniedBody(route, templates), contactEmail, contactFormURL))
+			handle = append(handle, map[string]any{
+				"handler": accessdenied.HandlerName,
+				"body":    adBody,
+			})
+		}
+		handle = append(handle, map[string]any{
+			"handler":     "static_response",
+			"status_code": fmt.Sprintf("%d", code),
+			"headers": map[string]any{
+				"Content-Type": []string{"text/html; charset=utf-8"},
+			},
+			"body": clean,
+		})
 		out = append(out, httpRoute{
 			Match: []matcherSet{{
 				Host:       hosts,
 				Expression: fmt.Sprintf("{http.error.status_code} == %d", code),
 			}},
-			Handle: []map[string]any{
-				// #367: set the HTML-escaped {arenet.request.*}
-				// placeholders on the Replacer BEFORE static_response
-				// expands the body. Must precede static_response.
-				{"handler": errorvars.HandlerName},
-				{
-					"handler":     "static_response",
-					"status_code": fmt.Sprintf("%d", code),
-					"headers": map[string]any{
-						"Content-Type": []string{"text/html; charset=utf-8"},
-					},
-					"body": clean,
-				},
-			},
+			Handle: handle,
 		})
 	}
 	// Generic fallback (empty-body-400 class fix). MUST be last: Caddy
@@ -658,13 +754,13 @@ func buildErrorRoutesForRoute(route storage.Route, templates map[string]storage.
 //
 // The split mirrors how the primary routes are dispatched between
 // servers (httpRoutes vs httpsRoutes) in buildConfigJSON.
-func buildErrorRoutesForServer(routes []storage.Route, templates map[string]storage.ErrorPageTemplate, tlsScope bool, logger *slog.Logger) []httpRoute {
+func buildErrorRoutesForServer(routes []storage.Route, templates map[string]storage.ErrorPageTemplate, contactEmail, contactFormURL string, tlsScope bool, logger *slog.Logger) []httpRoute {
 	var out []httpRoute
 	for _, r := range routes {
 		if r.TLSEnabled != tlsScope {
 			continue
 		}
-		out = append(out, buildErrorRoutesForRoute(r, templates, logger)...)
+		out = append(out, buildErrorRoutesForRoute(r, templates, contactEmail, contactFormURL, logger)...)
 	}
 	if len(out) == 0 {
 		return nil

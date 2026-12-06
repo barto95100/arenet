@@ -66,6 +66,27 @@ func TestErrorTemplate_CreateGet(t *testing.T) {
 	}
 }
 
+// TestErrorTemplate_AccessDeniedRoundTrip pins #362: the access-denied
+// body must survive the storage round-trip. A new field silently
+// dropped on save is the exact class that lost the v2.46 path redirect
+// (see .claude/skills/guard §5).
+func TestErrorTemplate_AccessDeniedRoundTrip(t *testing.T) {
+	store := newStoreForTest(t)
+	in := sampleErrorTemplate("banned")
+	in.AccessDenied = `<!doctype html><h1>Accès restreint</h1><p>{arenet.ban.scenario}</p>`
+	created, err := store.CreateErrorPageTemplate(context.Background(), in)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	got, err := store.GetErrorPageTemplate(context.Background(), created.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.AccessDenied != in.AccessDenied {
+		t.Errorf("AccessDenied round-trip lost:\n got  %q\n want %q", got.AccessDenied, in.AccessDenied)
+	}
+}
+
 func TestErrorTemplate_GetNotFound(t *testing.T) {
 	store := newStoreForTest(t)
 	_, err := store.GetErrorPageTemplate(context.Background(), "no-such-id")
@@ -350,4 +371,3 @@ func TestErrorTemplate_GetCatchallDefault_ReturnsFlagged(t *testing.T) {
 		t.Errorf("returned template not flagged")
 	}
 }
-

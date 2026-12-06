@@ -1674,6 +1674,10 @@
 		"varsExampleReadOnlyTooltip": "Example: {ex} (read-only)",
 		"varsHelp": "These placeholders are substituted by Caddy at request time (not in the preview, which uses fake values).",
 		"varsF42Note": "{http.request.host} and {http.request.uri.path} are intentionally not expanded (anti-reflected-XSS protection, F42) and render as literal text if typed. Use {http.request.uri.path_escaped} to show the path safely. For a readable host or path (not percent-encoded), use {arenet.request.host} / {arenet.request.path} — HTML-escaped, so XSS-safe.",
+		"accessDenied": {
+			"tabLabel": "Access Denied",
+			"markersNote": "Shown to a visitor whose IP has an active CrowdSec ban. Use the {arenet.ban.scenario} / {arenet.ban.remaining} / {arenet.ban.expires_at} / {arenet.ban.created_at} / {arenet.ban.ip} placeholders for the ban details, and {arenet.contact.email} / {arenet.contact.form_url} for the appeal contact (set via ARENET_CONTACT_EMAIL / ARENET_CONTACT_FORM_URL). Wrap the contact call-to-action between the literal markers <!--arenet:contact--> and <!--/arenet:contact-->: when no contact is configured, everything between them is removed automatically."
+		},
 		"deleteModalTitle": "Delete template?",
 		"deleteModalBody": "Deleting \"{name}\" is irreversible. Routes that reference it will revert to the Arenet branded default.",
 		"btnDeleting": "Deleting…",

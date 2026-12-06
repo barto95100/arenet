@@ -22,6 +22,7 @@ package observability
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -1467,6 +1468,51 @@ func (s *Store) QueryDecisionEvents(ctx context.Context, filter DecisionEventFil
 		return nil, fmt.Errorf("observability: iterate decision_event: %w", err)
 	}
 	return out, nil
+}
+
+// ActiveBan is the operator-facing subset of the most-recent active
+// ban decision for an IP, consumed by the arenet_access_denied handler
+// (#362). Defined here (not reusing DecisionEvent, not importing
+// internal/accessdenied) so the observability package keeps no
+// dependency on its consumer — cmd/arenet bridges the two with an
+// adapter, same pattern as the sink wiring.
+type ActiveBan struct {
+	Scenario  string
+	Ts        time.Time
+	ExpiresAt time.Time
+}
+
+// activeBanForIPSQL is the lookup the access-denied handler drives on
+// every intercepted 403. Index-backed by idx_decision_event_value_ts
+// (value, ts) — pinned by TestActiveBanForIP_UsesValueTsIndex
+// (#362 G_ban_lookup_perf). scope/type are constrained to an IP ban;
+// the most-recent still-active row wins.
+const activeBanForIPSQL = `SELECT scenario, ts, expires_at FROM decision_event
+WHERE value = ? AND scope = 'ip' AND type = 'ban' AND expires_at > ?
+ORDER BY ts DESC LIMIT 1`
+
+// ActiveBanForIP returns the most-recent active ban (type 'ban', scope
+// 'ip', expires_at in the future) for ip, if any. Local DB read — NO
+// LAPI round-trip (#362 D3). found=false on no active ban; an error is
+// returned only on a real DB failure (the cmd/arenet adapter maps both
+// no-ban and error to "serve the classic 403", fail-safe).
+func (s *Store) ActiveBanForIP(ctx context.Context, ip string) (ActiveBan, bool, error) {
+	if s == nil || s.db == nil {
+		return ActiveBan{}, false, fmt.Errorf("observability: store closed")
+	}
+	var b ActiveBan
+	var tsUnix, expiresAtUnix int64
+	err := s.db.QueryRowContext(ctx, activeBanForIPSQL, ip, time.Now().UTC().Unix()).
+		Scan(&b.Scenario, &tsUnix, &expiresAtUnix)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ActiveBan{}, false, nil
+	}
+	if err != nil {
+		return ActiveBan{}, false, fmt.Errorf("observability: active ban lookup: %w", err)
+	}
+	b.Ts = time.Unix(tsUnix, 0).UTC()
+	b.ExpiresAt = time.Unix(expiresAtUnix, 0).UTC()
+	return b, true, nil
 }
 
 // PruneDecisionEventsOlderThan deletes decision_event rows

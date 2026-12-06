@@ -85,6 +85,17 @@ type Config struct {
 	// path under /var/log with no matching unit change fails at runtime.
 	AccessLogPath string `toml:"access-log-path"`
 
+	// ContactEmail / ContactFormURL (#362, v2.87.3) are the operator's
+	// optional contact details shown on the custom "Access Denied" page
+	// served to a CrowdSec-banned client. Both default empty, in which
+	// case the page's "contact us" block is omitted entirely. They are
+	// config (env ARENET_CONTACT_EMAIL / ARENET_CONTACT_FORM_URL) rather
+	// than UI settings so an operator can wire a ban-appeal address
+	// without waiting on the self-serve form (#363); the page consumes
+	// them at Caddy-config build time.
+	ContactEmail   string `toml:"contact-email"`
+	ContactFormURL string `toml:"contact-form-url"`
+
 	// Dev enables development mode: verbose logging, no TLS
 	// auto-issuance, dev-only landing page. Default false.
 	Dev bool `toml:"dev"`
@@ -367,6 +378,12 @@ func applyEnv(cfg *Config) {
 	}
 	if v, ok := os.LookupEnv("ARENET_ACCESS_LOG_PATH"); ok {
 		cfg.AccessLogPath = v
+	}
+	if v, ok := os.LookupEnv("ARENET_CONTACT_EMAIL"); ok {
+		cfg.ContactEmail = v
+	}
+	if v, ok := os.LookupEnv("ARENET_CONTACT_FORM_URL"); ok {
+		cfg.ContactFormURL = v
 	}
 	if v, ok := os.LookupEnv("ARENET_DEV"); ok {
 		if b, err := strconv.ParseBool(v); err == nil {

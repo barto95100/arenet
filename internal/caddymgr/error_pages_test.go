@@ -108,7 +108,7 @@ func TestBuildErrorRoutesForRoute_EmitsOnePerSupportedCode(t *testing.T) {
 		Host:      "example.com",
 		Upstreams: []storage.Upstream{{URL: "http://127.0.0.1:9000", Weight: 1}},
 	}
-	got := buildErrorRoutesForRoute(route, nil, nil)
+	got := buildErrorRoutesForRoute(route, nil, "", "", nil)
 	// Built-in default covers all 8 codes → 8 per-code routes, PLUS the
 	// generic fallback route appended last (empty-body-400 class fix).
 	wantLen := len(storage.SupportedErrorStatusCodes) + 1
@@ -130,8 +130,14 @@ func TestBuildErrorRoutesForRoute_EmitsOnePerSupportedCode(t *testing.T) {
 		if len(r.Match[0].Host) != 1 || r.Match[0].Host[0] != "example.com" {
 			t.Errorf("route[%d] host scope = %v ; want [example.com]", i, r.Match[0].Host)
 		}
-		// Handlers: arenet_error_vars (#367) then static_response.
-		if len(r.Handle) != 2 || r.Handle[0]["handler"] != "arenet_error_vars" || r.Handle[1]["handler"] != "static_response" {
+		// Handlers: arenet_error_vars (#367) then static_response, with
+		// arenet_access_denied (#362) inserted between on the 403 route.
+		if code == 403 {
+			if len(r.Handle) != 3 || r.Handle[0]["handler"] != "arenet_error_vars" ||
+				r.Handle[1]["handler"] != "arenet_access_denied" || r.Handle[2]["handler"] != "static_response" {
+				t.Errorf("route[%d] (403) handlers = %v ; want [arenet_error_vars, arenet_access_denied, static_response]", i, r.Handle)
+			}
+		} else if len(r.Handle) != 2 || r.Handle[0]["handler"] != "arenet_error_vars" || r.Handle[1]["handler"] != "static_response" {
 			t.Errorf("route[%d] handlers = %v ; want [arenet_error_vars, static_response]", i, r.Handle)
 		}
 	}
@@ -146,7 +152,7 @@ func TestBuildErrorRoutesForRoute_EmitsOnePerSupportedCode(t *testing.T) {
 
 func TestBuildErrorRoutesForRoute_NoHostsReturnsNil(t *testing.T) {
 	route := storage.Route{} // no Host, no Aliases
-	got := buildErrorRoutesForRoute(route, nil, nil)
+	got := buildErrorRoutesForRoute(route, nil, "", "", nil)
 	if got != nil {
 		t.Errorf("expected nil for hostless route ; got %d entries", len(got))
 	}
@@ -158,7 +164,7 @@ func TestBuildErrorRoutesForRoute_HostMatcherIncludesAliases(t *testing.T) {
 		Aliases:   []string{"alias1.example.com", "alias2.example.com"},
 		Upstreams: []storage.Upstream{{URL: "http://127.0.0.1:9000", Weight: 1}},
 	}
-	got := buildErrorRoutesForRoute(route, nil, nil)
+	got := buildErrorRoutesForRoute(route, nil, "", "", nil)
 	if len(got) == 0 {
 		t.Fatal("expected non-empty routes")
 	}
@@ -330,7 +336,7 @@ func TestErrorPageSanitizer_StripsScriptTag(t *testing.T) {
 			403: `<h1>403</h1><script>alert(1)</script>`,
 		},
 	}
-	got := buildErrorRoutesForRoute(route, nil, nil)
+	got := buildErrorRoutesForRoute(route, nil, "", "", nil)
 	if len(got) == 0 {
 		t.Fatal("expected at least one route")
 	}
@@ -360,7 +366,7 @@ func TestErrorPageSanitizer_StripsEventHandlers(t *testing.T) {
 			404: `<a href="/" onclick="alert(1)">home</a>`,
 		},
 	}
-	got := buildErrorRoutesForRoute(route, nil, nil)
+	got := buildErrorRoutesForRoute(route, nil, "", "", nil)
 	var body string
 	for i, code := range storage.SupportedErrorStatusCodes {
 		if code == 404 {
@@ -386,7 +392,7 @@ func TestErrorPageSanitizer_PrependsDoctype(t *testing.T) {
 			502: `<!doctype html><html><head><title>x</title></head><body>x</body></html>`,
 		},
 	}
-	got := buildErrorRoutesForRoute(route, nil, nil)
+	got := buildErrorRoutesForRoute(route, nil, "", "", nil)
 	var body string
 	for i, code := range storage.SupportedErrorStatusCodes {
 		if code == 502 {
@@ -421,7 +427,7 @@ func TestErrorPageSanitizer_PreservesCaddyPlaceholders(t *testing.T) {
 			500: `<p>id: {http.request.uuid}</p>`,
 		},
 	}
-	got := buildErrorRoutesForRoute(route, nil, nil)
+	got := buildErrorRoutesForRoute(route, nil, "", "", nil)
 	var body string
 	for i, code := range storage.SupportedErrorStatusCodes {
 		if code == 500 {
@@ -441,8 +447,8 @@ func TestBuildErrorRoutesForServer_SplitsByTLS(t *testing.T) {
 		{Host: "http.example.com", Upstreams: []storage.Upstream{{URL: "http://x", Weight: 1}}, TLSEnabled: false},
 		{Host: "https.example.com", Upstreams: []storage.Upstream{{URL: "http://x", Weight: 1}}, TLSEnabled: true},
 	}
-	httpRoutes := buildErrorRoutesForServer(routes, nil, false, nil)
-	httpsRoutes := buildErrorRoutesForServer(routes, nil, true, nil)
+	httpRoutes := buildErrorRoutesForServer(routes, nil, "", "", false, nil)
+	httpsRoutes := buildErrorRoutesForServer(routes, nil, "", "", true, nil)
 	if len(httpRoutes) == 0 || len(httpsRoutes) == 0 {
 		t.Fatalf("expected both servers populated ; got http=%d https=%d", len(httpRoutes), len(httpsRoutes))
 	}
@@ -912,7 +918,7 @@ func TestBuildErrorRoutesForRoute_EmitsGenericFallback(t *testing.T) {
 		Upstreams: []storage.Upstream{{URL: "http://127.0.0.1:9000", Weight: 1}},
 		LBPolicy:  storage.LBPolicyRoundRobin,
 	}
-	got := buildErrorRoutesForRoute(route, nil, nil)
+	got := buildErrorRoutesForRoute(route, nil, "", "", nil)
 	if len(got) == 0 {
 		t.Fatal("expected at least the generic fallback route, got none")
 	}
