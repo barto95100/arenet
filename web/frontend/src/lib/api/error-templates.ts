@@ -204,6 +204,23 @@ export const ERROR_PAGE_PLACEHOLDERS: PlaceholderDef[] = [
 		label: 'Requested path, HTML-safe (readable, not percent-encoded)',
 		example: '/items'
 	},
+	// #385: forensic request headers, set HTML-escaped by
+	// arenet_error_vars (same mechanism as host/path above). The raw
+	// {http.request.header.user-agent} / {http.request.header.referer}
+	// are F42-defanged (reflected-XSS); these escaped forms are the
+	// sanctioned way to show them. X-Forwarded-For is intentionally not
+	// offered (spoofable off a trusted proxy; the real client IP is
+	// {http.request.remote.host}).
+	{
+		token: '{arenet.request.user_agent}',
+		label: 'Client User-Agent, HTML-safe (forensic)',
+		example: 'Mozilla/5.0 (…) Firefox/142.0'
+	},
+	{
+		token: '{arenet.request.referer}',
+		label: 'Referring URL, HTML-safe (forensic)',
+		example: 'https://example.com/page'
+	},
 	{
 		token: '{http.request.uuid}',
 		label: 'Per-request UUID (forensic ID)',

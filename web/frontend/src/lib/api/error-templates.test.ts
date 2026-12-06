@@ -156,6 +156,16 @@ describe('ERROR_PAGE_PLACEHOLDERS', () => {
 		expect(tokens).toContain('{arenet.request.path}');
 	});
 
+	it('offers the #385 HTML-safe forensic headers (arenet.request.user_agent/referer)', () => {
+		// Mirror of the Go-side errorvars guards + the cross-boundary
+		// substitution tripwire: the escaped User-Agent / Referer provided
+		// by arenet_error_vars must be click-to-insertable. The RAW
+		// {http.request.header.*} forms stay out (asserted below).
+		const tokens = ERROR_PAGE_PLACEHOLDERS.map((p) => p.token);
+		expect(tokens).toContain('{arenet.request.user_agent}');
+		expect(tokens).toContain('{arenet.request.referer}');
+	});
+
 	it('never offers the raw request reflectors defanged by F42', () => {
 		// Mirror of TestSafeRequestPlaceholders_AllowlistIsXSSSafe_F42 on the
 		// Go side: the click-to-insert panel must not hand an operator a token
