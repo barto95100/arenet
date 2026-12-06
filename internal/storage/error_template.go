@@ -107,9 +107,17 @@ type ErrorPageTemplate struct {
 	// pages in the resolution order (caddymgr.resolveErrorPage), so a
 	// route that picked a template still wins, and nothing changes for an
 	// installation that never sets this.
-	IsRouteDefault bool      `json:"isRouteDefault,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	IsRouteDefault bool `json:"isRouteDefault,omitempty"`
+	// AccessDenied (v2.87.3, #362) is the body served to a client with
+	// an ACTIVE CrowdSec ban instead of the generic 403 — rendered by
+	// the arenet_access_denied handler on the 403 error route. It is NOT
+	// part of Pages because it is not an HTTP status code. Empty → the
+	// caddymgr built-in default access-denied page is used (D8,
+	// on-by-default). omitempty keeps it out of the wire for templates
+	// that never set it (byte-identical to the pre-#362 shape).
+	AccessDenied string    `json:"accessDenied,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // ValidateErrorPageTemplate is a public shim around the private
@@ -152,6 +160,11 @@ func (t *ErrorPageTemplate) validate() error {
 		if len(body) > 1<<20 {
 			return fmt.Errorf("error_template: body for code %d exceeds 1 MiB (%d bytes)", code, len(body))
 		}
+	}
+	// #362 — the access-denied body obeys the same 1 MiB sanity cap as
+	// the per-code pages.
+	if len(t.AccessDenied) > 1<<20 {
+		return fmt.Errorf("error_template: access-denied body exceeds 1 MiB (%d bytes)", len(t.AccessDenied))
 	}
 	return nil
 }
