@@ -1339,6 +1339,22 @@
 		gap: 6px;
 		min-height: 0;
 	}
+	/* #390 — the source editor grows with its content, so the
+	   .editor-card grid row can run several viewports tall. Pin the
+	   preview and bound it to one viewport (below) so it stays visible
+	   while the operator scrolls a long buffer, instead of stretching to
+	   the full row height (#386's align-self:stretch + flex:1) and
+	   scrolling out of view. align-self:start is required: a stretched
+	   grid item fills the row and has no travel to stick within. No
+	   ancestor (.editor-card grid, .app-main, .app-col, .app-shell) sets
+	   overflow / transform / contain, so sticky resolves against the
+	   window scroll; `top` clears the sticky Topbar (height
+	   var(--tb-height)), mirroring html{scroll-padding-top} in app.css. */
+	.preview-pane {
+		position: sticky;
+		top: calc(var(--tb-height) + 16px);
+		align-self: start;
+	}
 	.pane-label {
 		font-family: var(--font-mono);
 		font-size: 10.5px;
@@ -1352,13 +1368,16 @@
 	.pane-label .dim { font-size: 11px; }
 	.preview-frame {
 		width: 100%;
-		/* #386 — grow to fill the pane and stand ≥60vh tall so the whole
-		   rendered error card, including the bottom .meta block (where the
-		   substituted placeholders show), is visible without the operator
-		   fighting a cramped 380px iframe. The parent .preview-pane /
-		   .editor-card grid row stretches to match. */
-		flex: 1;
-		min-height: 60vh;
+		/* #390 — bound the preview to roughly one viewport (was #386's
+		   flex:1 / min-height:60vh, which let the pane stretch to the full
+		   editor row and eat the whole page). The rendered error card,
+		   including the bottom .meta block with the substituted
+		   placeholders (#386's goal), scrolls inside the iframe when it is
+		   taller. The height clears the Topbar + sticky offset + pane label
+		   so the whole preview sits on screen while the .preview-pane is
+		   pinned; min-height floors it on short viewports. */
+		height: calc(100vh - var(--tb-height) - 96px);
+		min-height: 360px;
 		background: white;
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
