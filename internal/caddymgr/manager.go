@@ -171,6 +171,14 @@ type CaddyManager struct {
 	// through. Empty only costs that one guard.
 	adminListen string
 
+	// contactEmail / contactFormURL (#362, v2.87.3) are the operator's
+	// optional contact details (ARENET_CONTACT_EMAIL /
+	// ARENET_CONTACT_FORM_URL), pushed at boot via SetContactInfo and
+	// resolved into the access-denied page at emit time. Both empty
+	// (default) → the contact block is stripped from the page.
+	contactEmail   string
+	contactFormURL string
+
 	// crowdsec (Step N.1) holds the LAPI connection config. Both
 	// fields are read from env vars at boot by main.go and pushed
 	// via SetCrowdSecConfig BEFORE Start; once set they are
@@ -457,6 +465,14 @@ func (m *CaddyManager) SetCrowdSecConfig(apiURL, apiKey string) {
 // TCP-service port guard. Called at boot, before Start.
 func (m *CaddyManager) SetAdminListen(addr string) {
 	m.adminListen = addr
+}
+
+// SetContactInfo records the operator's optional contact details (#362),
+// resolved into the access-denied page at emit time. Called at boot,
+// before Start. Empty values strip the contact block.
+func (m *CaddyManager) SetContactInfo(email, formURL string) {
+	m.contactEmail = strings.TrimSpace(email)
+	m.contactFormURL = strings.TrimSpace(formURL)
 }
 
 // ApplyCrowdSecConfig (Step CS.1) atomically swaps the LAPI
@@ -905,6 +921,8 @@ func (m *CaddyManager) applyLocked(ctx context.Context) error {
 		AccessLog:                 accessLog,
 		AccessLogPath:             accessLogPath,
 		AdminListen:               m.adminListen,
+		ContactEmail:              m.contactEmail,
+		ContactFormURL:            m.contactFormURL,
 	})
 	if err != nil {
 		return fmt.Errorf("build config: %w", err)

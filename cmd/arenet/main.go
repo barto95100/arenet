@@ -122,6 +122,7 @@ import (
 
 	"github.com/caddyserver/caddy/v2"
 
+	"github.com/barto95100/arenet/internal/accessdenied"
 	"github.com/barto95100/arenet/internal/alerting"
 	"github.com/barto95100/arenet/internal/allowlist"
 	"github.com/barto95100/arenet/internal/api"
@@ -516,6 +517,9 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 	// v2.42 — the TCP-service port guard must know which port the
 	// admin interface holds, so a relay can never take it.
 	mgr.SetAdminListen(cfg.AdminPort)
+	// #362 — operator contact details for the access-denied page,
+	// resolved into the body at emit time (empty → contact block omitted).
+	mgr.SetContactInfo(cfg.ContactEmail, cfg.ContactFormURL)
 	if csKey != "" {
 		effURL := csURL
 		if effURL == "" {
@@ -1472,6 +1476,14 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 	// the W.4 sink-construction site (richer fields:
 	// sample_pct + cooldown + retention_days + obs_store_present).
 	countryblock.SetGlobalClientIPFn(ipExtractor.ClientIP)
+
+	// #362 — late-install the access-denied seams, same shape as the
+	// country-block install above. The ban lookup reads the local
+	// decision_event store (NO LAPI); a nil obsStore (degraded-mode
+	// metrics DB) makes the adapter return "no ban", so banned clients
+	// simply get the classic 403 — fail-safe.
+	accessdenied.SetGlobalClientIPFn(ipExtractor.ClientIP)
+	accessdenied.SetGlobalActiveBanLookup(accessDeniedBanLookup{store: obsStore})
 
 	// Generate setup token if the users bucket is empty. The token
 	// is logged at Info so the operator can paste it into /setup.
