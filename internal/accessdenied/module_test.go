@@ -165,67 +165,49 @@ func TestG_ban_remaining_computed_from_expires(t *testing.T) {
 	}
 }
 
-func TestG_contact_placeholders_optional(t *testing.T) {
-	body := `before<!--arenet:contact--><a href="{arenet.contact.form_url}">contactez-nous</a><!--/arenet:contact-->after`
+// G_contact_placeholders_optional (emit-level, #362 D5/D10): contact
+// resolves at EMIT via ResolveContact — empty config strips the block,
+// a configured value keeps it and substitutes the placeholder. (The
+// html-escaping half of the guard lives in the caddymgr emit test,
+// where SanitizeErrorPageBody runs on the resolved body.)
+func TestResolveContact(t *testing.T) {
+	body := `before<!--arenet:contact--><a href="{arenet.contact.form_url}">contactez-nous ({arenet.contact.email})</a><!--/arenet:contact-->after`
 
-	// Empty contact → the whole block (markers included) is stripped.
 	t.Run("empty strips block", func(t *testing.T) {
-		installLookup(t, &fakeLookup{found: true, ban: BanInfo{ExpiresAt: time.Now().Add(time.Hour)}})
-		h := &Handler{Body: body} // ContactEmail/FormURL empty
-		called := false
-		rec := httptest.NewRecorder()
-		if err := h.ServeHTTP(rec, newReq("203.0.113.5:3333"), recNext(&called)); err != nil {
-			t.Fatalf("ServeHTTP: %v", err)
-		}
-		out := rec.Body.String()
+		out := ResolveContact(body, "", "")
 		if strings.Contains(out, "contactez-nous") {
-			t.Errorf("contact block rendered with empty config; want stripped; got:\n%s", out)
+			t.Errorf("contact block kept with empty config; want stripped; got:\n%s", out)
 		}
 		if !strings.Contains(out, "before") || !strings.Contains(out, "after") {
-			t.Errorf("surrounding content lost while stripping contact block; got:\n%s", out)
+			t.Errorf("surrounding content lost; got:\n%s", out)
 		}
 		if strings.Contains(out, ContactMarkerOpen) || strings.Contains(out, ContactMarkerClose) {
-			t.Errorf("contact markers left in output; got:\n%s", out)
+			t.Errorf("markers left in output; got:\n%s", out)
 		}
 	})
 
-	// Non-empty contact → block kept and placeholder rendered.
-	t.Run("set keeps block", func(t *testing.T) {
-		installLookup(t, &fakeLookup{found: true, ban: BanInfo{ExpiresAt: time.Now().Add(time.Hour)}})
-		h := &Handler{Body: body, ContactFormURL: "https://appeal.example.test/x"}
-		called := false
-		rec := httptest.NewRecorder()
-		if err := h.ServeHTTP(rec, newReq("203.0.113.6:4444"), recNext(&called)); err != nil {
-			t.Fatalf("ServeHTTP: %v", err)
-		}
-		out := rec.Body.String()
+	t.Run("set keeps block and substitutes", func(t *testing.T) {
+		out := ResolveContact(body, "abuse@example.test", "https://appeal.example.test/x")
 		if !strings.Contains(out, "contactez-nous") {
-			t.Errorf("contact block stripped despite configured form_url; got:\n%s", out)
+			t.Errorf("contact block stripped despite configured values; got:\n%s", out)
 		}
 		if !strings.Contains(out, "https://appeal.example.test/x") {
-			t.Errorf("contact form_url not rendered; got:\n%s", out)
+			t.Errorf("form_url not substituted; got:\n%s", out)
+		}
+		if !strings.Contains(out, "abuse@example.test") {
+			t.Errorf("email not substituted; got:\n%s", out)
+		}
+		if strings.Contains(out, ContactMarkerOpen) || strings.Contains(out, ContactMarkerClose) {
+			t.Errorf("markers left in output; got:\n%s", out)
 		}
 	})
-}
 
-func TestG_contact_placeholders_html_escaped(t *testing.T) {
-	installLookup(t, &fakeLookup{found: true, ban: BanInfo{ExpiresAt: time.Now().Add(time.Hour)}})
-	h := &Handler{
-		Body:           `<!--arenet:contact--><a href="{arenet.contact.form_url}">x</a><!--/arenet:contact-->`,
-		ContactFormURL: `"><script>alert(1)</script>`,
-	}
-	called := false
-	rec := httptest.NewRecorder()
-	if err := h.ServeHTTP(rec, newReq("203.0.113.8:5555"), recNext(&called)); err != nil {
-		t.Fatalf("ServeHTTP: %v", err)
-	}
-	out := rec.Body.String()
-	if strings.Contains(out, "<script>") {
-		t.Errorf("contact form_url rendered UNESCAPED (XSS); got:\n%s", out)
-	}
-	if !strings.Contains(out, "&lt;script&gt;") {
-		t.Errorf("contact form_url not HTML-escaped; got:\n%s", out)
-	}
+	t.Run("only one value set still keeps block", func(t *testing.T) {
+		out := ResolveContact(body, "", "https://appeal.example.test/x")
+		if !strings.Contains(out, "https://appeal.example.test/x") {
+			t.Errorf("form_url not substituted when only URL set; got:\n%s", out)
+		}
+	})
 }
 
 func TestG_no_lapi_roundtrip_per_request(t *testing.T) {

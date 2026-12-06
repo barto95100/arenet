@@ -105,20 +105,25 @@ func init() {
 	caddy.RegisterModule(Handler{})
 }
 
-// Handler is the arenet_access_denied middleware. Its config carries
-// the sanitized access-denied template body and the two operator
-// contact fields, emitted by caddymgr. The ban lookup and client-IP
-// seams are process-wide globals (Caddy instantiates Handler from JSON
-// and cannot inject Go pointers — same constraint countryblock solved).
+// Handler is the arenet_access_denied middleware. Its only config is
+// the fully-resolved, sanitized access-denied body (emitted by
+// caddymgr: contact placeholders already substituted and the contact
+// block already resolved at EMIT time — see ResolveContact and the
+// #362 D5/D10 note below). The ban lookup and client-IP seams are
+// process-wide globals (Caddy instantiates Handler from JSON and cannot
+// inject Go pointers — same constraint countryblock solved).
+//
+// Contact resolves at EMIT, not here, because bluemonday (the error-page
+// sanitizer) URL-encodes a {placeholder} sitting in an href attribute
+// (`{` → `%7B`) and strips HTML comments — so a runtime ReplaceKnown of
+// {arenet.contact.form_url} inside a CTA href could never match, and the
+// comment markers would be gone. Substituting the static contact values
+// BEFORE sanitize sidesteps both and lets bluemonday validate the href.
+// Only the per-request {arenet.ban.*} values (text position) are set
+// here at serve time.
 type Handler struct {
-	// Body is the sanitized access-denied template (SanitizeErrorPageBody
-	// applied at emit time, like every other error template).
+	// Body is the sanitized, contact-resolved access-denied template.
 	Body string `json:"body,omitempty"`
-	// ContactEmail / ContactFormURL are the operator-configured contact
-	// values (#362 D5), empty by default. Both empty → the contact block
-	// is stripped (D10).
-	ContactEmail   string `json:"contact_email,omitempty"`
-	ContactFormURL string `json:"contact_form_url,omitempty"`
 }
 
 // CaddyModule returns the module info. Value receiver: Caddy calls this
@@ -159,13 +164,8 @@ func (h *Handler) ServeHTTP(
 	setEscaped(repl, PlaceholderBanCreatedAt, formatTime(ban.Ts))
 	setEscaped(repl, PlaceholderBanExpiresAt, formatTime(ban.ExpiresAt))
 	setEscaped(repl, PlaceholderBanRemaining, humanizeRemaining(ban.ExpiresAt.Sub(nowFunc())))
-	setEscaped(repl, PlaceholderContactEmail, h.ContactEmail)
-	setEscaped(repl, PlaceholderContactForm, h.ContactFormURL)
 
 	body := h.Body
-	if h.ContactEmail == "" && h.ContactFormURL == "" {
-		body = stripContactBlock(body)
-	}
 	if repl != nil {
 		body = repl.ReplaceKnown(body, "")
 	}
@@ -212,6 +212,25 @@ func formatTime(t time.Time) string {
 		return ""
 	}
 	return t.UTC().Format("2006-01-02 15:04 UTC")
+}
+
+// ResolveContact resolves the optional contact block of an access-denied
+// body at EMIT time (see Handler doc for why not at runtime). Both values
+// empty → the whole contact region (markers inclusive) is removed. Else
+// the marker strings are removed (inner CTA kept) and the
+// {arenet.contact.email} / {arenet.contact.form_url} placeholders are
+// substituted with the raw operator values. The caller MUST sanitize the
+// result (SanitizeErrorPageBody), which validates the resulting href and
+// escapes any text context — so raw substitution here is safe.
+func ResolveContact(body, email, formURL string) string {
+	if email == "" && formURL == "" {
+		return stripContactBlock(body)
+	}
+	body = strings.ReplaceAll(body, ContactMarkerOpen, "")
+	body = strings.ReplaceAll(body, ContactMarkerClose, "")
+	body = strings.ReplaceAll(body, "{"+PlaceholderContactEmail+"}", email)
+	body = strings.ReplaceAll(body, "{"+PlaceholderContactForm+"}", formURL)
+	return body
 }
 
 // stripContactBlock removes the region between ContactMarkerOpen and
