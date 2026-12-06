@@ -35,6 +35,7 @@
 		BUILTIN_TEMPLATE_ID,
 		SUPPORTED_ERROR_STATUS_CODES,
 		ERROR_PAGE_PLACEHOLDERS,
+		ACCESS_DENIED_PLACEHOLDERS,
 		type ErrorTemplate,
 		type SupportedErrorStatusCode
 	} from '$lib/api/error-templates';
@@ -113,11 +114,19 @@
 	// save auto-clears any previously-flagged template.
 	let editIsCatchallDefault = $state(false);
 	let editIsRouteDefault = $state(false);
+	// #362 — the "Access Denied" body (ErrorTemplate.accessDenied) is
+	// edited as a pseudo-tab keyed by this sentinel inside editPages. 0
+	// is not a valid HTTP status, so it never collides with a real code,
+	// and the whole tab/buffer/preview machinery (incl. the #384
+	// race-free selectCode) is reused unchanged. saveTemplate extracts
+	// it into the accessDenied field instead of pages.
+	const ACCESS_DENIED_TAB = 0;
+
 	// Sparse Pages map ; codes absent fall back to template-side
 	// default at serve time. Active tab governs which buffer is
 	// shown in the CodeMirror editor.
 	let editPages = $state<Record<number, string>>({});
-	let activeCode = $state<SupportedErrorStatusCode>(403);
+	let activeCode = $state<number>(403);
 	let saving = $state(false);
 	let editorRef = $state<HtmlEditor | undefined>();
 
@@ -134,13 +143,25 @@
 	// write-back could fire with the NEW activeCode but the OLD
 	// activeBuffer and clobber the target code's stored body — silent
 	// data loss. selectCode() replaces that race.
-	function selectCode(code: SupportedErrorStatusCode): void {
+	function selectCode(code: number): void {
 		if (code === activeCode) return;
 		const res = applyCodeSwitch(editPages, activeCode, activeBuffer, code);
 		editPages = res.editPages;
 		activeCode = code;
 		activeBuffer = res.buffer;
 	}
+
+	// #362 — operator-facing label for a tab/pane: the access-denied
+	// pseudo-tab shows its i18n name, every real code shows its number.
+	function tabLabel(code: number): string {
+		return code === ACCESS_DENIED_TAB ? t('errorPages.accessDenied.tabLabel') : String(code);
+	}
+
+	// #362 — the variable palette swaps to the ban/contact placeholders
+	// while the access-denied tab is active.
+	const activePlaceholders = $derived(
+		activeCode === ACCESS_DENIED_TAB ? ACCESS_DENIED_PLACEHOLDERS : ERROR_PAGE_PLACEHOLDERS
+	);
 
 	// Live-sync the active buffer into editPages as the operator types so
 	// the preview + save payload see the current text. Safe post-#384:
@@ -180,6 +201,8 @@
 		for (const [k, v] of Object.entries(t.pages)) {
 			pages[Number(k)] = v;
 		}
+		// #362 — the access-denied body rides the sentinel tab.
+		pages[ACCESS_DENIED_TAB] = t.accessDenied ?? '';
 		editPages = pages;
 		activeCode = 403;
 		activeBuffer = pages[403] ?? '';
@@ -211,7 +234,10 @@
 			const created = await errorTemplatesApi.create({
 				name: uniqueName,
 				description: source.description,
-				pages
+				pages,
+				// #362 — carry the access-denied body so duplicating the
+				// built-in gives the operator an editable starting point.
+				accessDenied: source.accessDenied
 			});
 			pushToast(t('errorPages.toastDuplicated', { name: uniqueName }), 'success');
 			await loadTemplates();
@@ -268,8 +294,12 @@
 			// persist as an explicit empty-string entry.
 			const cleanPages: Record<number, string> = {};
 			for (const [code, body] of Object.entries(editPages)) {
+				// #362 — the sentinel tab is NOT an HTTP code: it goes to
+				// accessDenied, never pages.
+				if (Number(code) === ACCESS_DENIED_TAB) continue;
 				if (body.trim()) cleanPages[Number(code)] = body;
 			}
+			const accessDeniedBody = (editPages[ACCESS_DENIED_TAB] ?? '').trim();
 			const req = {
 				name: editName.trim(),
 				description: editDescription.trim() || undefined,
@@ -277,7 +307,8 @@
 					Object.entries(cleanPages).map(([k, v]) => [String(k), v])
 				),
 				isCatchallDefault: editIsCatchallDefault,
-				isRouteDefault: editIsRouteDefault
+				isRouteDefault: editIsRouteDefault,
+				accessDenied: accessDeniedBody || undefined
 			};
 			if (editingId === null) {
 				await errorTemplatesApi.create(req);
@@ -353,10 +384,13 @@
 		previewError = null;
 		previewLoading = true;
 		try {
-			if (editingId !== null && editPages[activeCode]) {
+			if (editingId !== null && activeCode !== ACCESS_DENIED_TAB && editPages[activeCode]) {
 				// Persisted template : use server-side preview
 				// (matches what'll render in prod via the same
-				// placeholder substitution path).
+				// placeholder substitution path). The access-denied
+				// body (#362) has no server preview endpoint — it is
+				// rendered by the arenet_access_denied handler, not the
+				// static_response path — so it always previews client-side.
 				previewHtml = await errorTemplatesApi.preview(editingId, activeCode);
 			} else {
 				// Unsaved template : substitute client-side
@@ -416,7 +450,16 @@
 			'{http.request.uuid}': '00000000-0000-4000-8000-000000000000',
 			'{http.request.remote.host}': '203.0.113.42',
 			'{time.now.year}': String(new Date().getFullYear()),
-			'{system.hostname}': 'arenet-preview'
+			'{system.hostname}': 'arenet-preview',
+			// #362 — Access Denied placeholders (sample values so the
+			// operator previews the SHAPE of the banned page).
+			'{arenet.ban.scenario}': 'crowdsecurity/http-probing',
+			'{arenet.ban.remaining}': '23h 45min',
+			'{arenet.ban.expires_at}': '2026-12-07 11:30 UTC',
+			'{arenet.ban.created_at}': '2026-12-06 11:45 UTC',
+			'{arenet.ban.ip}': '203.0.113.7',
+			'{arenet.contact.email}': 'abuse@example.com',
+			'{arenet.contact.form_url}': 'https://example.com/appeal'
 		};
 		let out = body;
 		for (const [k, v] of Object.entries(replacements)) {
@@ -998,17 +1041,30 @@
 						{#if codeHasContent(code)}<span class="dot">●</span>{/if}
 					</button>
 				{/each}
+				<!-- #362 — Access Denied pseudo-tab (banned-client page). -->
+				<button
+					role="tab"
+					aria-selected={activeCode === ACCESS_DENIED_TAB}
+					class="code-tab"
+					class:active={activeCode === ACCESS_DENIED_TAB}
+					class:filled={codeHasContent(ACCESS_DENIED_TAB)}
+					onclick={() => selectCode(ACCESS_DENIED_TAB)}
+					data-testid="tmpl-tab-access-denied"
+				>
+					{language.current && t('errorPages.accessDenied.tabLabel')}
+					{#if codeHasContent(ACCESS_DENIED_TAB)}<span class="dot">●</span>{/if}
+				</button>
 			</div>
 		</div>
 
 		<!-- Main editor + preview + variables -->
 		<div class="card editor-card">
 			<div class="editor-pane">
-				<div class="pane-label">{language.current && t('errorPages.editorPaneLabel', { code: activeCode })}</div>
+				<div class="pane-label">{language.current && t('errorPages.editorPaneLabel', { code: tabLabel(activeCode) })}</div>
 				<HtmlEditor
 					bind:this={editorRef}
 					bind:value={activeBuffer}
-					label={language.current && t('errorPages.editorAriaLabel', { code: activeCode })}
+					label={language.current && t('errorPages.editorAriaLabel', { code: tabLabel(activeCode) })}
 					placeholder={t('errorPages.editorPlaceholder')}
 					minHeight={360}
 					readonly={editingBuiltin}
@@ -1040,7 +1096,7 @@
 					{#if !editingBuiltin}{language.current && t('errorPages.varsSummarySuffix')}{/if}
 				</summary>
 				<div class="vars-grid">
-					{#each ERROR_PAGE_PLACEHOLDERS as p (p.token)}
+					{#each activePlaceholders as p (p.token)}
 						<button
 							class="var-btn"
 							title={language.current && (editingBuiltin
@@ -1057,9 +1113,16 @@
 				<p class="vars-help">
 					{language.current && t('errorPages.varsHelp')}
 				</p>
-				<p class="vars-help vars-f42">
-					🛡️ {language.current && t('errorPages.varsF42Note')}
-				</p>
+				{#if activeCode === ACCESS_DENIED_TAB}
+					<!-- #362 D11 — document the literal contact-block markers. -->
+					<p class="vars-help vars-f42">
+						✉️ {language.current && t('errorPages.accessDenied.markersNote')}
+					</p>
+				{:else}
+					<p class="vars-help vars-f42">
+						🛡️ {language.current && t('errorPages.varsF42Note')}
+					</p>
+				{/if}
 			</details>
 		</div>
 	</div>

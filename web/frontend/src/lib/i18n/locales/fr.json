@@ -1674,6 +1674,10 @@
 		"varsExampleReadOnlyTooltip": "Exemple : {ex} (lecture seule)",
 		"varsHelp": "Ces placeholders sont remplacés par Caddy au moment de la requête (pas dans la prévisualisation, qui utilise des valeurs fictives).",
 		"varsF42Note": "{http.request.host} et {http.request.uri.path} ne sont volontairement pas expansés (protection anti-XSS reflété, F42) et s'affichent en texte littéral si vous les saisissez. Utilisez {http.request.uri.path_escaped} pour afficher le chemin proprement. Pour un hôte ou un chemin lisible (non percent-encodé), utilisez {arenet.request.host} / {arenet.request.path} — échappés en HTML, donc sûrs contre le XSS.",
+		"accessDenied": {
+			"tabLabel": "Accès restreint",
+			"markersNote": "Affichée à un visiteur dont l'IP a un ban CrowdSec actif. Utilisez les placeholders {arenet.ban.scenario} / {arenet.ban.remaining} / {arenet.ban.expires_at} / {arenet.ban.created_at} / {arenet.ban.ip} pour les détails du ban, et {arenet.contact.email} / {arenet.contact.form_url} pour le contact d'appel (définis via ARENET_CONTACT_EMAIL / ARENET_CONTACT_FORM_URL). Encadrez l'appel à l'action de contact entre les marqueurs littéraux <!--arenet:contact--> et <!--/arenet:contact-->: si aucun contact n'est configuré, tout ce qui se trouve entre eux est retiré automatiquement."
+		},
 		"deleteModalTitle": "Supprimer le template ?",
 		"deleteModalBody": "Supprimer « {name} » est irréversible. Les routes qui le référencent reviendront au défaut Arenet branded.",
 		"btnDeleting": "Suppression…",
