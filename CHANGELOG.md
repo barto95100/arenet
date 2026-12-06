@@ -12,7 +12,9 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
-Grouped release in progress — becomes **v2.87.3** when tagged.
+_Nothing yet — the next change lands here._
+
+## [2.87.3] - 2026-12-06
 
 ### Added
 
@@ -236,7 +238,8 @@ Grouped release in progress — becomes **v2.87.3** when tagged.
   collapsed rows before the counted table)
   ([#352](https://github.com/barto95100/arenet/pull/352)).
 
-[Unreleased]: https://github.com/barto95100/arenet/compare/v2.87.2...HEAD
+[Unreleased]: https://github.com/barto95100/arenet/compare/v2.87.3...HEAD
+[2.87.3]: https://github.com/barto95100/arenet/compare/v2.87.2...v2.87.3
 [2.87.2]: https://github.com/barto95100/arenet/compare/v2.87.1...v2.87.2
 [2.87.1]: https://github.com/barto95100/arenet/compare/v2.87.0...v2.87.1
 [2.87.0]: https://github.com/barto95100/arenet/compare/v2.86.1...v2.87.0
