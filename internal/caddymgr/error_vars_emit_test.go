@@ -24,6 +24,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barto95100/arenet/internal/accessdenied"
 	"github.com/barto95100/arenet/internal/errorvars"
 	"github.com/barto95100/arenet/internal/storage"
 )
@@ -50,20 +51,31 @@ func TestErrorVars_G_replacer_injection_order(t *testing.T) {
 		Host:      "example.com",
 		Upstreams: []storage.Upstream{{URL: "http://127.0.0.1:9000", Weight: 1}},
 	}
-	got := buildErrorRoutesForRoute(route, nil, nil)
+	got := buildErrorRoutesForRoute(route, nil, "", "", nil)
 	if len(got) == 0 {
 		t.Fatal("no error routes emitted")
 	}
 	for i, r := range got {
-		if len(r.Handle) != 2 {
-			t.Errorf("route[%d]: expected 2 handlers [arenet_error_vars, static_response]; got %d (%v)", i, len(r.Handle), r.Handle)
-			continue
-		}
+		// arenet_error_vars runs FIRST (sets {arenet.request.*} before
+		// anything expands the body) and static_response runs LAST on
+		// every error route.
 		if r.Handle[0]["handler"] != errorvars.HandlerName {
 			t.Errorf("route[%d]: Handle[0].handler = %v; want %q (must run BEFORE static_response)", i, r.Handle[0]["handler"], errorvars.HandlerName)
 		}
-		if r.Handle[1]["handler"] != "static_response" {
-			t.Errorf("route[%d]: Handle[1].handler = %v; want static_response", i, r.Handle[1]["handler"])
+		last := r.Handle[len(r.Handle)-1]
+		if last["handler"] != "static_response" {
+			t.Errorf("route[%d]: last handler = %v; want static_response", i, last["handler"])
+		}
+		// #362: the 403 route carries arenet_access_denied BETWEEN
+		// error_vars and static_response; every other code is the plain
+		// 2-handler chain.
+		is403 := r.Match[0].Expression == "{http.error.status_code} == 403"
+		if is403 {
+			if len(r.Handle) != 3 || r.Handle[1]["handler"] != accessdenied.HandlerName {
+				t.Errorf("route[%d] (403): want [arenet_error_vars, arenet_access_denied, static_response]; got %v", i, r.Handle)
+			}
+		} else if len(r.Handle) != 2 {
+			t.Errorf("route[%d]: expected 2 handlers [arenet_error_vars, static_response]; got %d (%v)", i, len(r.Handle), r.Handle)
 		}
 	}
 }
@@ -79,7 +91,7 @@ func TestErrorVars_G_http_request_still_defanged(t *testing.T) {
 		Upstreams:          []storage.Upstream{{URL: "http://127.0.0.1:9000", Weight: 1}},
 		ErrorPageOverrides: map[int]string{403: `<p>host={http.request.host}</p>`},
 	}
-	got := buildErrorRoutesForRoute(route, nil, nil)
+	got := buildErrorRoutesForRoute(route, nil, "", "", nil)
 
 	var found bool
 	for _, r := range got {
@@ -119,7 +131,7 @@ func TestErrorVars_G_no_template_funcs_exposed(t *testing.T) {
 		Upstreams:          []storage.Upstream{{URL: "http://127.0.0.1:9000", Weight: 1}},
 		ErrorPageOverrides: map[int]string{403: danger},
 	}
-	got := buildErrorRoutesForRoute(route, nil, nil)
+	got := buildErrorRoutesForRoute(route, nil, "", "", nil)
 
 	for i, r := range got {
 		for _, h := range r.Handle {

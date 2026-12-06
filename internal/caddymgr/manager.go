@@ -1555,6 +1555,14 @@ type buildOpts struct {
 	// created one — emits no `layer4` key at all, so the config stays
 	// byte-identical to the pre-v2.42 one.
 	TCPServices []storage.TCPService
+	// ContactEmail / ContactFormURL (#362, v2.87.3) are the operator's
+	// optional contact details, resolved into the access-denied page at
+	// emit time (accessdenied.ResolveContact) before sanitize. Both
+	// empty (the default) → the contact block is stripped from the page.
+	// Populated from the process config (ARENET_CONTACT_EMAIL /
+	// ARENET_CONTACT_FORM_URL) by the caller, same as AccessLogPath.
+	ContactEmail   string
+	ContactFormURL string
 	// AdminListen (v2.73) is the admin interface's bind address, so
 	// the builder can tell which route — if any — points at Arenet's
 	// own admin listener. That route, and only that route, gets the
@@ -2336,7 +2344,7 @@ func buildConfigJSON(routes []storage.Route, opts buildOpts) ([]byte, error) {
 			Routes: httpRoutes,
 		},
 	}
-	if errRoutes := buildErrorRoutesForServer(routes, opts.ErrorTemplates, false, nil); len(errRoutes) > 0 {
+	if errRoutes := buildErrorRoutesForServer(routes, opts.ErrorTemplates, opts.ContactEmail, opts.ContactFormURL, false, nil); len(errRoutes) > 0 {
 		srv := servers["arenet_http"]
 		srv.Errors = &httpErrors{Routes: errRoutes}
 		servers["arenet_http"] = srv
@@ -2375,7 +2383,7 @@ func buildConfigJSON(routes []storage.Route, opts buildOpts) ([]byte, error) {
 			TLSConnPolicies: []tlsConnectionPolicy{{}},
 			Routes:          httpsRoutes,
 		}
-		if errRoutes := buildErrorRoutesForServer(routes, opts.ErrorTemplates, true, nil); len(errRoutes) > 0 {
+		if errRoutes := buildErrorRoutesForServer(routes, opts.ErrorTemplates, opts.ContactEmail, opts.ContactFormURL, true, nil); len(errRoutes) > 0 {
 			httpsServer.Errors = &httpErrors{Routes: errRoutes}
 		}
 		if logs := accessLogServerConfig(opts.AccessLog, opts.AccessLogPath); logs != nil {
