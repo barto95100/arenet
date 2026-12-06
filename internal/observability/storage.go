@@ -24,6 +24,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -1348,6 +1349,7 @@ func (s *Store) InsertDecisionEventBatch(ctx context.Context, events []DecisionE
 INSERT INTO decision_event (uuid, ts, scope, value, type, scenario, expires_at, duration_seconds)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(uuid) DO UPDATE SET
+  scope            = excluded.scope,
   expires_at       = excluded.expires_at,
   duration_seconds = excluded.duration_seconds
 `)
@@ -1360,7 +1362,12 @@ ON CONFLICT(uuid) DO UPDATE SET
 		if _, err := stmt.ExecContext(ctx,
 			e.UUID,
 			e.Ts.UTC().Unix(),
-			e.Scope,
+			// CrowdSec LAPI returns scope capitalised ("Ip", "Range",
+			// "AS"); canonicalise to lowercase here — the single write
+			// choke point — so every reader (the access-denied ban
+			// lookup, the decisions-list filter) matches on a stable
+			// lowercase scope. See #362 v2.87.4 dogfood fix.
+			strings.ToLower(strings.TrimSpace(e.Scope)),
 			e.Value,
 			e.Type,
 			e.Scenario,
