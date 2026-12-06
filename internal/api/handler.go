@@ -385,6 +385,13 @@ type Handler struct {
 	// tests that don't boot Caddy). *caddymgr.CaddyManager
 	// satisfies CrowdSecApplier via ApplyCrowdSecConfig.
 	crowdsecApplier CrowdSecApplier
+	// streamLiveness (#382) is the read surface for
+	// GET /api/v1/security/crowdsec/mirror-status — the liveness
+	// of the StreamBouncer mirror consumer (last successful poll,
+	// last decision delta, counters). Backed by a cmd/arenet
+	// adapter over crowdsec.GetGlobalConsumer. Nil-tolerant: unset
+	// (or mirror not configured) → enabled=false envelope, not 5xx.
+	streamLiveness StreamLivenessReader
 	// crowdsecJWT (Step CS.2.C) caches the LAPI machine-
 	// auth JWT used by the Scenarios tab's /v1/alerts proxy.
 	// Always non-nil after NewHandler; singleflight-deduped
@@ -1001,6 +1008,24 @@ func (h *Handler) SetCountryBlockEventReader(r CountryBlockEventReader) {
 // as reader_present=false in journalctl.
 func (h *Handler) HasCountryBlockEventReader() bool {
 	return h.countryBlockEvents != nil
+}
+
+// SetStreamLivenessReader (#382) attaches the CrowdSec mirror
+// consumer liveness reader used by
+// GET /api/v1/security/crowdsec/mirror-status. Pass a
+// cmd/arenet adapter over crowdsec.GetGlobalConsumer.
+//
+// Nil-tolerant per AC #13: leaving this unset makes the
+// endpoint report enabled=false rather than 5xx.
+func (h *Handler) SetStreamLivenessReader(r StreamLivenessReader) {
+	h.streamLiveness = r
+}
+
+// HasStreamLivenessReader reports whether the mirror-status
+// seam is wired. cmd/arenet logs this at boot so a future
+// wire-up regression surfaces as reader_present=false.
+func (h *Handler) HasStreamLivenessReader() bool {
+	return h.streamLiveness != nil
 }
 
 // SetRateLimitEventReader (Step Z.1) attaches the

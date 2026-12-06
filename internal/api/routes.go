@@ -664,6 +664,15 @@ func NewRouter(h *Handler, dev bool, ipExtractor *auth.IPExtractor, ws *WSTopolo
 				// the id is re-serialised from its parsed form
 				// before it reaches a LAPI path.
 				r.Delete("/security/crowdsec/decisions/{id}", h.deleteCrowdSecDecision)
+				// #382 — StreamBouncer mirror-consumer liveness.
+				// Read-only health of the local decision_event
+				// mirror: last successful LAPI poll (liveness),
+				// last decision delta (activity), in-memory
+				// counters. NOT /healthz (that stays the Zabbix
+				// byte-identical {status,uptime_seconds}). Degraded
+				// to enabled=false when no LAPI key. See
+				// crowdsec_mirror_status.go.
+				r.Get("/security/crowdsec/mirror-status", h.crowdsecMirrorStatus)
 				// Step AL.1.b — alerting channel CRUD + /test.
 				// Admin-only (channel config carries SMTP
 				// passwords + webhook auth headers — secret
