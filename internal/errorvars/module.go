@@ -58,6 +58,18 @@ const (
 	// {arenet.request.host} / {arenet.request.path} in a template.
 	PlaceholderHost = "arenet.request.host"
 	PlaceholderPath = "arenet.request.path"
+
+	// PlaceholderUserAgent / PlaceholderReferer (#385) expose the
+	// client's User-Agent and Referer headers, HTML-escaped, for
+	// forensic use in a custom error page. Like host/path they are
+	// in TEXT position and pre-escaped, so they are safe where the
+	// raw {http.request.header.*} forms are F42-defanged. Referer
+	// uses the HTTP-canonical (misspelled) header name. X-Forwarded-
+	// For is deliberately NOT exposed (#385 D4): spoofable off a
+	// trusted proxy, and the real client IP is already available as
+	// the F42-allowlisted {http.request.remote.host}.
+	PlaceholderUserAgent = "arenet.request.user_agent"
+	PlaceholderReferer   = "arenet.request.referer"
 )
 
 func init() {
@@ -80,8 +92,9 @@ func (Handler) CaddyModule() caddy.ModuleInfo {
 	}
 }
 
-// ServeHTTP sets the HTML-escaped {arenet.request.host} and
-// {arenet.request.path} values on the per-request Replacer, then
+// ServeHTTP sets the HTML-escaped {arenet.request.host},
+// {arenet.request.path}, {arenet.request.user_agent} and
+// {arenet.request.referer} values on the per-request Replacer, then
 // calls next (the static_response that renders the error body and
 // expands the placeholders via ReplaceKnown).
 //
@@ -100,6 +113,12 @@ func (h *Handler) ServeHTTP(
 	if repl, ok := r.Context().Value(caddy.ReplacerCtxKey).(*caddy.Replacer); ok && repl != nil {
 		repl.Set(PlaceholderHost, html.EscapeString(r.Host))
 		repl.Set(PlaceholderPath, html.EscapeString(r.URL.Path))
+		// #385 forensic headers. Always set (even when absent) so a
+		// template referencing them renders "" rather than leaking the
+		// literal {arenet.request.*} token. r.Header.Get canonicalises
+		// the key and returns "" when the header is missing.
+		repl.Set(PlaceholderUserAgent, html.EscapeString(r.Header.Get("User-Agent")))
+		repl.Set(PlaceholderReferer, html.EscapeString(r.Header.Get("Referer")))
 	}
 	return next.ServeHTTP(w, r)
 }
