@@ -67,3 +67,26 @@ func GetGlobalSink() EventSink {
 	}
 	return *p
 }
+
+// globalConsumer holds the process-wide StreamBouncer mirror Consumer so
+// the API layer's liveness endpoint (#382) can read its snapshot without
+// threading the Consumer through every constructor. Same late-install
+// rationale as globalSink: the Consumer is created inside main.go's
+// conditional LAPI-key block, after the API Handler is already built.
+var globalConsumer atomic.Pointer[Consumer]
+
+// SetGlobalConsumer installs the process-wide mirror Consumer. Called
+// once during boot (cmd/arenet/main.go) when the LAPI key is configured
+// and the consumer is spawned. Passing nil clears it (the degraded case
+// where no LAPI key is set — the liveness endpoint then reports
+// disabled). Safe for concurrent use.
+func SetGlobalConsumer(c *Consumer) {
+	globalConsumer.Store(c)
+}
+
+// GetGlobalConsumer returns the installed mirror Consumer, or nil if the
+// mirror is not configured (no LAPI key) or not yet wired. Callers MUST
+// nil-check.
+func GetGlobalConsumer() *Consumer {
+	return globalConsumer.Load()
+}

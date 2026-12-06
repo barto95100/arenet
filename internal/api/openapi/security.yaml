@@ -346,6 +346,57 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /security/crowdsec/mirror-status:
+    get:
+      summary: CrowdSec mirror-consumer liveness
+      description: |
+        Health of the local decision_event mirror fed by the StreamBouncer
+        consumer. `lastStreamPollAt` is the last successful LAPI poll — the
+        liveness signal, which advances every ~60s while the stream is
+        healthy and freezes if it breaks (null until the first poll).
+        `lastDecisionDeltaAt` is the last non-empty delta (activity, not
+        liveness — legitimately stale on a quiet network). `secondsSinceLastPoll`
+        is derived server-side, null until the first poll. The counters are
+        in-memory and reset on restart.
+
+        When no CrowdSec LAPI key is configured the mirror is not running:
+        the endpoint returns 200 with `enabled: false` and null/zero fields
+        (never a 5xx). Distinct from `/healthz`, whose contract is unchanged.
+      tags: [Security]
+      x-arenet-role: admin
+      responses:
+        '200':
+          description: Mirror-consumer liveness snapshot.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, lastStreamPollAt, lastDecisionDeltaAt, secondsSinceLastPoll, totalDeltas, totalEmits, totalTombstones]
+                properties:
+                  enabled:
+                    type: boolean
+                    description: Whether the StreamBouncer mirror consumer is configured and running.
+                  lastStreamPollAt:
+                    type: [string, 'null']
+                    format: date-time
+                    description: RFC 3339 UTC time of the last successful LAPI poll; null until the first poll.
+                  lastDecisionDeltaAt:
+                    type: [string, 'null']
+                    format: date-time
+                    description: RFC 3339 UTC time of the last non-empty delta; null until the first one.
+                  secondsSinceLastPoll:
+                    type: [integer, 'null']
+                    description: Whole seconds since lastStreamPollAt (clamped >= 0); null until the first poll.
+                  totalDeltas:
+                    type: integer
+                    description: Deltas received since start (in-memory, resets on restart).
+                  totalEmits:
+                    type: integer
+                    description: New decisions mirrored since start.
+                  totalTombstones:
+                    type: integer
+                    description: Deleted decisions (tombstones) applied since start.
+
   /security/crowdsec/decisions:
     get:
       summary: List decisions live from CrowdSec LAPI

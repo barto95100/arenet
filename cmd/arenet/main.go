@@ -1283,6 +1283,11 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 				"err", srcErr)
 		} else {
 			crowdsecConsumer := crowdsec.NewConsumer(liveSrc, crowdsecSink, logger)
+			// #382 — publish the consumer so the mirror-status API
+			// endpoint can read its liveness snapshot. Late-install
+			// via the package global (the API handler is built later,
+			// at NewHandler below).
+			crowdsec.SetGlobalConsumer(crowdsecConsumer)
 			crowdsecWG.Add(1)
 			go func() {
 				defer crowdsecWG.Done()
@@ -1705,6 +1710,12 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 	// (the applier writes to Caddy's running config, not
 	// metrics.db) — always wire when mgr is alive.
 	apiHandler.SetCrowdSecApplier(mgr)
+	// #382 — CrowdSec mirror-consumer liveness reader. Independent
+	// of obsStore: backed by the global StreamBouncer Consumer
+	// (SetGlobalConsumer above, when the LAPI key is configured).
+	// The adapter reports enabled=false when the mirror is not
+	// running, so wiring it unconditionally is safe.
+	apiHandler.SetStreamLivenessReader(crowdsecLivenessAdapter{})
 	// Step Q.2 — auth-failure reader. Backed by the audit
 	// bucket (single source of truth, spec D2.B + D4.B), so
 	// it is INDEPENDENT of obsStore: when the metrics DB is
@@ -1761,6 +1772,13 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 	// /security/rate-limit-events endpoint degradation.
 	logger.Info("api handler wired with rate-limit event reader",
 		"reader_present", apiHandler.HasRateLimitEventReader(),
+	)
+	// #382 — log the mirror-status reader wire-up state. Same HF4
+	// boot-log pattern: a future regression where
+	// SetStreamLivenessReader goes missing surfaces here as
+	// reader_present=false rather than a silently-disabled endpoint.
+	logger.Info("api handler wired with crowdsec mirror-status reader",
+		"reader_present", apiHandler.HasStreamLivenessReader(),
 	)
 	// Step V.2 — wire the auth_event sink fan-out into the
 	// appendAudit helper. Per spec §3.6 the audit log keeps
