@@ -332,6 +332,14 @@ func ArenetDefaultErrorPagesMap() map[int]string {
 	return out
 }
 
+// ArenetDefaultAccessDeniedPage returns the built-in "Accès restreint"
+// body (#362), so the API's virtual "arenet-default" template entry can
+// surface it and an operator can duplicate-then-customise it. The const
+// is unexported (single source of truth); this is the read accessor.
+func ArenetDefaultAccessDeniedPage() string {
+	return arenetDefaultAccessDeniedPage
+}
+
 // arenetDefaultErrorPages is the built-in fallback used when no
 // template / override matches. Slate dark theme matching the
 // Arenet brand. Operators get a recognisable Arenet-branded page
