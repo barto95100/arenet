@@ -14,6 +14,20 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 _Nothing yet — the next change lands here._
 
+## [2.87.4] - 2026-12-06
+
+### Fixed
+
+- Access-Denied page not served for a real CrowdSec ban (#362 regression
+  found in the v2.87.3 dogfood). CrowdSec LAPI returns a decision's `scope`
+  capitalised (`Ip`) while `type` stays lowercase (`ban`); the mirror stored
+  the scope verbatim, but the active-ban lookup compared against the
+  lowercase literal `'ip'`, so a banned client was served the generic 403
+  instead of the branded page. Decision scope is now normalised to lowercase
+  at the single write boundary (the same fix also repairs the decisions-list
+  scope filter), and legacy capitalised rows self-heal on the next boot full
+  fetch ([#362](https://github.com/barto95100/arenet/issues/362)).
+
 ## [2.87.3] - 2026-12-06
 
 ### Added
@@ -238,7 +252,8 @@ _Nothing yet — the next change lands here._
   collapsed rows before the counted table)
   ([#352](https://github.com/barto95100/arenet/pull/352)).
 
-[Unreleased]: https://github.com/barto95100/arenet/compare/v2.87.3...HEAD
+[Unreleased]: https://github.com/barto95100/arenet/compare/v2.87.4...HEAD
+[2.87.4]: https://github.com/barto95100/arenet/compare/v2.87.3...v2.87.4
 [2.87.3]: https://github.com/barto95100/arenet/compare/v2.87.2...v2.87.3
 [2.87.2]: https://github.com/barto95100/arenet/compare/v2.87.1...v2.87.2
 [2.87.1]: https://github.com/barto95100/arenet/compare/v2.87.0...v2.87.1
