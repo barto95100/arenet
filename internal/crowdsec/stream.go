@@ -77,7 +77,29 @@ type Consumer struct {
 	totalTombstones  atomic.Uint64
 	totalPanicRecovs atomic.Uint64
 
+	// Liveness timestamps (#382), stored as UnixNano so they can
+	// live in lock-free atomics. 0 == never. lastPollNano advances
+	// on EVERY delta received (the real liveness signal — go-cs-
+	// bouncer v0.0.21 pushes one response per successful poll, even
+	// an empty one, and pushes nothing on a failed poll). lastDeltaNano
+	// advances only on a non-empty delta (activity, not liveness).
+	lastPollNano  atomic.Int64
+	lastDeltaNano atomic.Int64
+	// now is the clock, injectable in tests. Defaults to UTC wall time.
+	now func() time.Time
+
 	done chan struct{}
+}
+
+// StreamLiveness is the operator-facing snapshot of the mirror
+// consumer's health (#382). Zero timestamps mean "never" and the API
+// layer renders them as JSON null.
+type StreamLiveness struct {
+	LastStreamPollAt    time.Time
+	LastDecisionDeltaAt time.Time
+	TotalDeltas         uint64
+	TotalEmits          uint64
+	TotalTombstones     uint64
 }
 
 // NewConsumer builds a consumer bridging the given source to
@@ -92,6 +114,7 @@ func NewConsumer(source Source, sink EventSink, logger *slog.Logger) *Consumer {
 		source: source,
 		sink:   sink,
 		logger: logger,
+		now:    func() time.Time { return time.Now().UTC() },
 		done:   make(chan struct{}),
 	}
 }
@@ -137,6 +160,7 @@ func (c *Consumer) Run(ctx context.Context) {
 				return
 			}
 			c.totalDeltas.Add(1)
+			c.markPoll(delta)
 			c.dispatch(delta)
 		}
 	}
@@ -156,6 +180,55 @@ func (c *Consumer) dispatch(delta StreamDelta) {
 		c.sink.Tombstone(uuid)
 		c.totalTombstones.Add(1)
 	}
+}
+
+// markPoll records liveness for one received delta (#382). Called once
+// per delta in Run, BEFORE dispatch (dispatch is a no-op when the sink is
+// nil, but a poll still happened and liveness must reflect it). The poll
+// timestamp always advances; the decision-delta timestamp advances only
+// when the delta actually carried new or deleted decisions.
+func (c *Consumer) markPoll(delta StreamDelta) {
+	nano := c.now().UnixNano()
+	c.lastPollNano.Store(nano)
+	if len(delta.New) > 0 || len(delta.Deleted) > 0 {
+		c.lastDeltaNano.Store(nano)
+	}
+}
+
+// LastStreamPollAt returns the time of the last delta received from the
+// source — i.e. the last successful LAPI poll. Zero if none yet. This is
+// the liveness signal: it advances every ~60s when the stream is healthy
+// and freezes when the consumer stops receiving polls.
+func (c *Consumer) LastStreamPollAt() time.Time {
+	return nanoToTime(c.lastPollNano.Load())
+}
+
+// LastDecisionDeltaAt returns the time of the last non-empty delta (new or
+// deleted decisions present). Zero if none yet. An activity signal, not a
+// liveness signal — it can legitimately stay stale on a quiet network.
+func (c *Consumer) LastDecisionDeltaAt() time.Time {
+	return nanoToTime(c.lastDeltaNano.Load())
+}
+
+// LivenessSnapshot returns a consistent-enough read of the consumer's
+// liveness + counters for the operator-facing mirror-status endpoint.
+func (c *Consumer) LivenessSnapshot() StreamLiveness {
+	return StreamLiveness{
+		LastStreamPollAt:    c.LastStreamPollAt(),
+		LastDecisionDeltaAt: c.LastDecisionDeltaAt(),
+		TotalDeltas:         c.totalDeltas.Load(),
+		TotalEmits:          c.totalEmits.Load(),
+		TotalTombstones:     c.totalTombstones.Load(),
+	}
+}
+
+// nanoToTime maps the atomic UnixNano sentinel (0 == never) to a zero
+// time.Time, else the UTC instant.
+func nanoToTime(nano int64) time.Time {
+	if nano == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, nano).UTC()
 }
 
 // Done returns a channel closed once Run has exited.

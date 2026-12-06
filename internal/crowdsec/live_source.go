@@ -140,12 +140,13 @@ func (s *LiveSource) Start(ctx context.Context) error {
 	}
 	go func() {
 		defer close(s.done)
-		// go-cs-bouncer v0.0.15 StreamBouncer.Run(ctx) does
-		// not return an error — failures are logged via the
-		// bouncer's internal logger. A newer go-cs-bouncer
-		// release exposes the error; if we upgrade, restore
-		// the err-return + slog wrapping.
-		s.bouncer.Run(ctx)
+		// go-cs-bouncer v0.0.21 StreamBouncer.Run(ctx) returns
+		// an error (older v0.0.15 did not). Control flow is
+		// unchanged — Run owns its own retry loop and a returned
+		// error does not stop anything here — but we surface it
+		// at WARN instead of discarding it, so an operator can
+		// see the mirror degrade (#382 bonus).
+		logBouncerRunError(s.logger, s.bouncer.Run(ctx))
 	}()
 	go s.translateLoop(ctx)
 	return nil
@@ -154,6 +155,20 @@ func (s *LiveSource) Start(ctx context.Context) error {
 // Out implements the Source interface.
 func (s *LiveSource) Out() <-chan StreamDelta {
 	return s.out
+}
+
+// logBouncerRunError surfaces the error returned by the StreamBouncer's
+// Run at WARN (#382 bonus). A clean ctx-cancel shutdown returns
+// context.Canceled — that is a normal stop, not a degradation, so it is
+// not logged. A nil error (shouldn't happen for Run, which only returns
+// on exit) is also silent.
+func logBouncerRunError(logger *slog.Logger, err error) {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return
+	}
+	logger.Warn("crowdsec: stream bouncer Run exited with error (mirror degraded; data-plane bouncer enforcement unaffected)",
+		slog.String("err", err.Error()),
+	)
 }
 
 // translateLoop drains the StreamBouncer's raw channel and
