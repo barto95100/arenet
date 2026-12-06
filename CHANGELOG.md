@@ -1,0 +1,252 @@
+# Changelog
+
+All notable changes to Arenet are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Each release below mirrors its GitHub release notes and git tag. Older releases
+(≤ v2.83.0) are not backfilled here; see the
+[GitHub releases](https://github.com/barto95100/arenet/releases) and
+`docs/roadmap.md` for the earlier high-level history.
+
+## [Unreleased]
+
+Grouped release in progress — becomes **v2.87.3** when tagged.
+
+### Added
+
+- Custom **"Access Denied"** error page served to a CrowdSec-banned client in
+  place of the generic 403: ban scenario, remaining duration and an optional
+  contact CTA, editable from the error-page template editor
+  ([#362](https://github.com/barto95100/arenet/issues/362)).
+- `GET /api/v1/security/crowdsec/mirror-status` (admin): StreamBouncer
+  mirror-consumer liveness — last successful LAPI poll, last decision delta, and
+  the delta/emit/tombstone counters. `enabled: false` when no LAPI key is
+  configured; `/healthz` is untouched
+  ([#382](https://github.com/barto95100/arenet/issues/382)).
+- Error-page forensic placeholders `{arenet.request.user_agent}` and
+  `{arenet.request.referer}`, HTML-escaped via `arenet_error_vars`
+  ([#385](https://github.com/barto95100/arenet/issues/385)).
+- This `CHANGELOG.md` (Keep a Changelog) and a `CONTRIBUTING.md` documenting the
+  "every PR adds a changelog line" rule
+  ([#379](https://github.com/barto95100/arenet/issues/379)).
+
+### Changed
+
+- go-cs-bouncer `StreamBouncer.Run` now returns an error (v0.0.21); it is surfaced
+  at WARN instead of being discarded. Control flow is unchanged
+  ([#382](https://github.com/barto95100/arenet/issues/382)).
+
+### Fixed
+
+- Cross-boundary audit guard proves **every** error-page placeholder offered in the
+  editor actually substitutes at serve time (not just in an emission golden) — the
+  structural guard missing in #367/#365; the raw `{http.request.header.*}` forms
+  stay F42-defanged ([#385](https://github.com/barto95100/arenet/issues/385)).
+
+## [2.87.2] - 2026-12-06
+
+### Fixed
+
+- Error-pages editor: the preview pane is now sticky and viewport-bounded, no
+  longer scrolling out of view with the code editor
+  ([#390](https://github.com/barto95100/arenet/issues/390), follow-up of #386).
+
+## [2.87.1] - 2026-11-24
+
+### Fixed
+
+- Catch-all routes not injecting the `{arenet.request.*}` placeholders
+  ([#367](https://github.com/barto95100/arenet/issues/367) follow-up).
+- Error-page editor losing changes when switching between error codes
+  ([#384](https://github.com/barto95100/arenet/issues/384)).
+- Error-page editor preview pane enlarged to show the full rendered card including
+  the meta block ([#386](https://github.com/barto95100/arenet/issues/386)).
+
+## [2.87.0] - 2026-11-24
+
+### Added
+
+- Error pages: `{arenet.request.host}` and `{arenet.request.path}` placeholders —
+  HTML-escaped and safe to use alongside the F42-defanged `{http.request.*}`, shown
+  readably (not percent-encoded), click-to-insert from the editor
+  ([#367](https://github.com/barto95100/arenet/issues/367)).
+
+### Security
+
+- Host/path are rendered by a minimal `arenet_error_vars` handler (two pre-escaped
+  replacer values), deliberately **not** Caddy's `templates` handler — whose
+  function map (`readFile`, `httpInclude`, `env`, Sprig) would turn operator-authored
+  error bodies into a secret-exfiltration / LFI / SSRF surface. The F42 defang of raw
+  `{http.request.*}` is unchanged.
+
+## [2.86.1] - 2026-11-24
+
+### Fixed
+
+- Allowlist delete modal stayed open (orphan dialog, empty name, silent confirm)
+  after a successful delete; it now closes on success and on the no-selection path,
+  and the confirm button is disabled without a selection
+  ([#377](https://github.com/barto95100/arenet/issues/377)). Additive
+  `confirmDisabled` prop on `ConfirmDialog` — no breaking change. Frontend only.
+
+## [2.86.0] - 2026-11-23
+
+### Security
+
+- Coraza v3.7.0 → v3.8.1 (+ libinjection-go v0.3.2 → v0.3.3, transitive): the 12
+  outstanding `govulncheck` advisories on Coraza drop to 0 (6 fixed in v3.8.0, 6 in
+  v3.8.1). coreruleset v4.25.0 unchanged. No functional change; no API break.
+
+### Changed
+
+- Defensive guard: `Export`/`Import` panic on `len(allowlists) > 1` (misuse
+  protection, follow-up of #364/#372). Non-regression goldens:
+  `caddy.Validate` + `arenet_waf` emission byte-identical.
+
+## [2.85.0] - 2026-11-23
+
+### Added
+
+- **AreNET Allowlist**: manage trusted IPs/CIDRs to exempt Security Automation bans.
+  Security → Allowlists UI (SvelteKit), dedicated SQLite store (`security.db`),
+  per-category scope (block / throttle / audit), stable slug, backup/restore
+  (export/import, K.3 backward-compatible). INFO line `automation: ban skipped
+  (allowlisted)`. Lock-free resolver (`atomic.Pointer`, rebuild on mutation).
+  Fail-closed on an unreadable `security.db` (empty allowlist + WARN).
+
+### Notes
+
+- Covers **only** AreNET bans (`origin=arenet`); for native CrowdSec decisions /
+  Community Blocklist / `cscli`, use `cscli allowlist` on the CrowdSec side.
+  Option A AreNET-native (no dependency on a CrowdSec write API that does not exist
+  in a release yet). Non-regression golden: nil checker = byte-identical to v2.84.5.
+
+## [2.84.5] - 2026-11-23
+
+### Security
+
+- Dependency bump (no functional change): CrowdSec v1.6.3 → v1.8.1 (bouncer v0.15.0,
+  go-cs-bouncer v0.0.21, go-cs-lib v0.0.25, Go 1.26.1), Caddy v2.11.7 → v2.11.9,
+  go-jose/v4 → v4.1.6 (GHSA-mgcc-cww5-fp2q, JWS/ACME path). Advisories GO-2026-5641
+  and GO-2026-6865 eliminated (klauspost/compress v1.20.2 pinned).
+
+### Notes
+
+- 12 pre-existing Coraza v3.7.0 advisories tracked separately (bumped in v2.86.0).
+  Unblocks CrowdSec 1.7+/1.8+ integrations for future features.
+
+## [2.84.4] - 2026-11-21
+
+### Changed
+
+- Security Automation ([#355](https://github.com/barto95100/arenet/issues/355)): the
+  "decision already active in LAPI mirror" skip is now logged at **INFO** (was Debug)
+  and sampled — at most one line per `(src_ip, scenario)` per 5 minutes, carrying
+  `mirror_expires_at` so an operator sees when the suppressing decision clears.
+- GeoIP ([#356](https://github.com/barto95100/arenet/issues/356)): the boot
+  "effective config" line reports the MMDB path actually opened (env path, built-in
+  `(default)`, or `disabled`) instead of a misleading `geoip_mmdb=unset`.
+
+### Added
+
+- `ARENET_LOG_FORMAT=json` now works — one JSON object per line via
+  `slog.NewJSONHandler` ([#358](https://github.com/barto95100/arenet/issues/358));
+  flag `--log-format`, env, TOML `log-format`. `text` (default) unchanged.
+
+## [2.84.3] - 2026-11-21
+
+### Fixed
+
+- Error-page templates ([#365](https://github.com/barto95100/arenet/issues/365)):
+  `{http.request.uri.path_escaped}` is now a supported placeholder (URL-escaped by
+  Caddy → XSS-safe). The raw `{http.request.host}` / `{http.request.uri.path}` still
+  render as literal text **by design** (reflected-XSS protection, F42); the editor now
+  shows a note explaining it, and the stale in-code comment implying they expand is
+  corrected.
+
+### Docs
+
+- Security Automation ([#361](https://github.com/barto95100/arenet/issues/361)): the
+  Debug lines `tick read volume` (`waf=N`) and `group evaluated` (`in_window=M`) are
+  documented — `waf` is a feed-health gauge over the widest window; `in_window` is the
+  per-`(src_ip, source)` count compared to the threshold (`in_window ≤ waf`, not a bug).
+
+### Guards
+
+- `TestSafeRequestPlaceholders_AllowlistIsXSSSafe_F42` pins the exact set of unescaped
+  `{http.request.*}` placeholders; a frontend mirror asserts the click-to-insert panel
+  never offers a defanged reflector.
+
+## [2.84.2] - 2026-11-21
+
+### Fixed
+
+- `ARENET_LOG_LEVEL` is now honoured. Previously the handler level was derived from
+  `ARENET_DEV` alone, so a production boot stayed at Info and `ARENET_LOG_LEVEL=debug`
+  did nothing (making the v2.84.1 Debug instrumentation unreachable in production).
+
+### Changed
+
+- New `--log-level` flag / `ARENET_LOG_LEVEL` env / `log-level` TOML key (`debug`,
+  `info`, `warn`, `error`; precedence flag > env > file > default). The boot "Arenet
+  starting" line now carries `log_level=<effective>`. The systemd unit comment for
+  the phantom `ARENET_LOG_FORMAT=json` (then read nowhere) is corrected (tracked #358).
+
+### Docs
+
+- `docs/operations/env-vars.md` documents `ARENET_LOG_LEVEL`.
+
+## [2.84.1] - 2026-11-21
+
+### Changed
+
+- Security Automation ban observability (ban logic unchanged): INFO
+  `automation: ban pushed` on every successful push to CrowdSec LAPI (scenario,
+  source IP, trigger count, duration); Debug `tick read volume` and `group evaluated`
+  to localise where a burst stops short of a ban.
+
+### Added
+
+- `G7` permanent end-to-end guard: the real forwarder → VolumeTracker → trigger →
+  writer chain fires exactly one ban with no MMDB present, and fails if the forwarder
+  ever stops feeding the tracker.
+
+### Notes
+
+- Resolves the "0 ban" ambiguity between a broken chain and a legitimate skip. Gotcha:
+  after `cscli decisions delete`, allow ~5-7 min for the delete to propagate to the
+  streaming-bouncer `decision_event` mirror before re-testing the same source
+  (tracked #355). Follow-ups #355, #356.
+
+## [2.84.0] - 2026-11-20
+
+### Added
+
+- Security Automation ban observability: in-UI recent bans + Country/AS enrichment
+  ([#353](https://github.com/barto95100/arenet/pull/353)).
+
+## [2.83.1] - 2026-11-20
+
+### Fixed
+
+- Security Automation: count pre-LRU request volume for the threshold check, so a
+  burst from a single vector can reach `threshold ≥ 2` (the LRU dedupe previously
+  collapsed rows before the counted table)
+  ([#352](https://github.com/barto95100/arenet/pull/352)).
+
+[Unreleased]: https://github.com/barto95100/arenet/compare/v2.87.2...HEAD
+[2.87.2]: https://github.com/barto95100/arenet/compare/v2.87.1...v2.87.2
+[2.87.1]: https://github.com/barto95100/arenet/compare/v2.87.0...v2.87.1
+[2.87.0]: https://github.com/barto95100/arenet/compare/v2.86.1...v2.87.0
+[2.86.1]: https://github.com/barto95100/arenet/compare/v2.86.0...v2.86.1
+[2.86.0]: https://github.com/barto95100/arenet/compare/v2.85.0...v2.86.0
+[2.85.0]: https://github.com/barto95100/arenet/compare/v2.84.5...v2.85.0
+[2.84.5]: https://github.com/barto95100/arenet/compare/v2.84.4...v2.84.5
+[2.84.4]: https://github.com/barto95100/arenet/compare/v2.84.3...v2.84.4
+[2.84.3]: https://github.com/barto95100/arenet/compare/v2.84.2...v2.84.3
+[2.84.2]: https://github.com/barto95100/arenet/compare/v2.84.1...v2.84.2
+[2.84.1]: https://github.com/barto95100/arenet/compare/v2.84.0...v2.84.1
+[2.84.0]: https://github.com/barto95100/arenet/compare/v2.83.1...v2.84.0
+[2.83.1]: https://github.com/barto95100/arenet/compare/v2.83.0...v2.83.1
