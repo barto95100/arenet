@@ -133,6 +133,7 @@
 			items: [
 				{ href: '/waf', labelKey: 'sidebar.navWAF', icon: 'waf' },
 				{ href: '/security/allowlists', labelKey: 'sidebar.navAllowlists', icon: 'allowlist' },
+				{ href: '/security/ban-appeals', labelKey: 'sidebar.navBanAppeals', icon: 'security' },
 				{ href: '/security', labelKey: 'sidebar.navSecurity', icon: 'security' },
 				{ href: '/certs', labelKey: 'sidebar.navCertificates', icon: 'certs' },
 				// AL.4.b.1 — alerting subsystem entry.

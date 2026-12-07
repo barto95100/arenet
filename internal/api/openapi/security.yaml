@@ -397,6 +397,101 @@ paths:
                     type: integer
                     description: Deleted decisions (tombstones) applied since start.
 
+  /security/ban-appeals:
+    get:
+      summary: List ban appeals (#363)
+      description: |
+        Recent ban-appeal submissions, most-recent first, for the Ban Appeals
+        history UI. Optional `status` query filter (pending|approved|rejected).
+        The `message` is operator-facing and must be rendered text-only by the
+        client (never as HTML).
+      tags: [Security]
+      x-arenet-role: admin
+      parameters:
+        - in: query
+          name: status
+          required: false
+          schema:
+            type: string
+            enum: [pending, approved, rejected]
+      responses:
+        '200':
+          description: Ban appeals.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [appeals]
+                properties:
+                  appeals:
+                    type: array
+                    items:
+                      type: object
+                      required: [uuid, createdAt, clientIp, scenario, message, status, resolvedAt, resolvedBy]
+                      properties:
+                        uuid: { type: string }
+                        createdAt: { type: string, format: date-time }
+                        clientIp: { type: string }
+                        scenario: { type: string }
+                        message: { type: string }
+                        status: { type: string, enum: [pending, approved, rejected] }
+                        resolvedAt: { type: [string, 'null'], format: date-time }
+                        resolvedBy: { type: string }
+
+  /security/ban-appeals/{uuid}/resolve:
+    post:
+      summary: Resolve a ban appeal (#363)
+      description: |
+        Approve or reject a pending appeal from the admin UI. Approve lifts the
+        appellant IP's active CrowdSec decisions via LAPI (by IP, covers range
+        bans). Single-use: an already-resolved appeal returns 409. If the appeal
+        is approved but the LAPI unban does not complete, the response is 503 and
+        the appeal stays approved (retryable).
+      tags: [Security]
+      x-arenet-role: admin
+      parameters:
+        - in: path
+          name: uuid
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [approve, reject] }
+      responses:
+        '200':
+          description: Appeal resolved.
+        '409':
+          description: Appeal already handled.
+        '503':
+          description: Approved, but the LAPI unban did not complete (retryable).
+
+  /security/ban-appeals/rotate-key:
+    post:
+      summary: Rotate the ban-appeal signing key (#363)
+      description: |
+        Regenerate the HMAC signing seed. This invalidates ALL pending signed
+        appeal links. The response reports how many pending appeals were
+        affected. The UI confirms with a modal before calling this.
+      tags: [Security]
+      x-arenet-role: admin
+      responses:
+        '200':
+          description: Key rotated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, pendingInvalidated]
+                properties:
+                  ok: { type: boolean }
+                  pendingInvalidated: { type: integer }
+
   /security/crowdsec/decisions:
     get:
       summary: List decisions live from CrowdSec LAPI

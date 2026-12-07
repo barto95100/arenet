@@ -664,6 +664,11 @@ func NewRouter(h *Handler, dev bool, ipExtractor *auth.IPExtractor, ws *WSTopolo
 				// the id is re-serialised from its parsed form
 				// before it reaches a LAPI path.
 				r.Delete("/security/crowdsec/decisions/{id}", h.deleteCrowdSecDecision)
+
+				// #363 P3c — Ban Appeals history + admin resolve + key rotation.
+				r.Get("/security/ban-appeals", h.listBanAppeals)
+				r.Post("/security/ban-appeals/{uuid}/resolve", h.resolveBanAppeal)
+				r.Post("/security/ban-appeals/rotate-key", h.rotateBanAppealKey)
 				// #382 — StreamBouncer mirror-consumer liveness.
 				// Read-only health of the local decision_event
 				// mirror: last successful LAPI poll (liveness),

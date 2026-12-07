@@ -107,7 +107,8 @@
 		"navSettings": "Settings",
 		"navErrorPages": "Error pages",
 		"navAuditLog": "Audit log",
-		"navApiDocs": "API docs"
+		"navApiDocs": "API docs",
+		"navBanAppeals": "Ban Appeals"
 	},
 	"allowlists": {
 		"title": "Allowlists",
@@ -2759,5 +2760,35 @@
 		"latencyAria": "Server time and total time, in milliseconds",
 		"latencyHint": "The gap between the two lines is the response transfer: the server had finished, the visitor was still downloading. A gap in a line means that bucket held too few requests for the chosen quantile.",
 		"quantileAria": "Which quantile the latency lines report"
+	},
+	"banAppeals": {
+		"title": "Ban Appeals",
+		"subtitle": "Review self-serve appeals from restricted clients.",
+		"rotateKey": "Rotate signing key",
+		"filterLabel": "Filter by status",
+		"filterAll": "All",
+		"filterPending": "Pending",
+		"filterApproved": "Approved",
+		"filterRejected": "Rejected",
+		"errorTitle": "Could not load appeals",
+		"emptyTitle": "No ban appeals",
+		"emptyDesc": "Appeals submitted through the public form will appear here.",
+		"colWhen": "When",
+		"colIp": "IP",
+		"colScenario": "Scenario",
+		"colMessage": "Message",
+		"colStatus": "Status",
+		"colActions": "Actions",
+		"status_pending": "Pending",
+		"status_approved": "Approved",
+		"status_rejected": "Rejected",
+		"approve": "Approve",
+		"reject": "Reject",
+		"toastApproved": "Appeal approved — {n} active decision(s) lifted.",
+		"toastRejected": "Appeal rejected.",
+		"toastRotated": "Signing key rotated — {n} pending link(s) invalidated.",
+		"rotateConfirmTitle": "Rotate the signing key?",
+		"rotateConfirmBody": "This invalidates ALL pending appeal links ({n} pending). Appellants with an old link will need to submit a new appeal.",
+		"rotateConfirmButton": "Rotate key"
 	}
 }
