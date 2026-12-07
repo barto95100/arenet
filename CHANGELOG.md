@@ -14,6 +14,40 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 _Nothing yet — the next change lands here._
 
+## [2.88.0] - 2026-12-07
+
+### Added
+
+- **Self-serve ban-appeal form (#363)** — a public page at
+  `/_arenet/ban-appeal` that a CrowdSec-banned client can reach (a dedicated
+  exact-path route whose chain omits the bouncer gate), lets them solve an
+  internal no-JS CAPTCHA and submit a short plain-text message, and records a
+  pending appeal. Opt-in via `ARENET_BAN_APPEAL_ENABLED` (default off, so the
+  emitted Caddy config is byte-identical until enabled). The custom
+  Access-Denied page's contact link (`ARENET_CONTACT_FORM_URL`) can point here.
+- **Operator notification + 1-click resolve (#363)** — a `ban_appeal`
+  count-over-window alert source routes to the existing channels (never
+  including the appellant's message). When `ARENET_PUBLIC_URL` is set, the
+  alert carries signed approve/reject links: a GET shows a confirmation page,
+  only the POST acts (prefetch-safe), and approve lifts the IP's active
+  decisions via LAPI by IP (`contains=true`, so range bans are covered too).
+- **Ban Appeals history UI (#363)** — Security → Ban Appeals lists appeals with
+  their status, lets an admin approve/reject (session-authed, audited with the
+  real actor), and rotate the link-signing key (a confirmation modal names how
+  many pending links it invalidates). New `ARENET_PUBLIC_URL` config for
+  building absolute links (https origin; a malformed value warns and falls back,
+  never crashes boot).
+
+### Security
+
+- The appeal form is the only path a banned IP can reach, and is hardened
+  accordingly: exact-path match (no tunneling), 2 KiB body cap, per-IP rate
+  limits, HMAC-signed CAPTCHA, server-derived identity only (the authoritative
+  key is the server-captured client IP — no client-supplied `decision_id`/`ip`
+  is ever trusted, anti-IDOR), and no-store responses. Signed resolve links are
+  single-use, 7-day-expiring, and carry a token fingerprint (never the clear
+  token) into the audit log.
+
 ## [2.87.4] - 2026-12-06
 
 ### Fixed
@@ -252,7 +286,8 @@ _Nothing yet — the next change lands here._
   collapsed rows before the counted table)
   ([#352](https://github.com/barto95100/arenet/pull/352)).
 
-[Unreleased]: https://github.com/barto95100/arenet/compare/v2.87.4...HEAD
+[Unreleased]: https://github.com/barto95100/arenet/compare/v2.88.0...HEAD
+[2.88.0]: https://github.com/barto95100/arenet/compare/v2.87.4...v2.88.0
 [2.87.4]: https://github.com/barto95100/arenet/compare/v2.87.3...v2.87.4
 [2.87.3]: https://github.com/barto95100/arenet/compare/v2.87.2...v2.87.3
 [2.87.2]: https://github.com/barto95100/arenet/compare/v2.87.1...v2.87.2
