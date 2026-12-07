@@ -22,6 +22,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"html"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
@@ -129,6 +130,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, _ caddyhttp.
 // not the IP is banned, so the page is not an oracle for ban status.
 func (h *Handler) serveForm(w http.ResponseWriter, ip string, store *Store) error {
 	if !getLimiter.allow(ip) {
+		slog.Warn("ban-appeal: rate limit triggered", slog.String("client_ip", ip), slog.String("phase", "get"))
 		writeNeutral(w, http.StatusTooManyRequests, "Too many requests. Please wait a few minutes and try again.")
 		return nil
 	}
@@ -164,10 +166,12 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 	// megabytes. MaxBytesReader makes ParseForm fail once the cap is exceeded.
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	if err := r.ParseForm(); err != nil {
+		slog.Warn("ban-appeal: submission body too large or malformed", slog.String("client_ip", ip))
 		writeNeutral(w, http.StatusBadRequest, "Your submission could not be processed.")
 		return nil
 	}
 	if !postLimiter.allow(ip) {
+		slog.Warn("ban-appeal: rate limit triggered", slog.String("client_ip", ip), slog.String("phase", "post"))
 		writeNeutral(w, http.StatusTooManyRequests, "Too many requests. Please wait a few minutes and try again.")
 		return nil
 	}
@@ -176,25 +180,28 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 	token := r.PostForm.Get("challenge")
 	claims, ok := store.Verify(token)
 	if !ok {
-		h.rejectForm(w, store, "The verification expired or was invalid. Please try again.")
+		h.rejectForm(w, store, ip, "captcha_token", "The verification expired or was invalid. Please try again.")
 		return nil
 	}
 	want, err := captchaExpected(claims)
 	if err != nil {
-		h.rejectForm(w, store, "The verification was invalid. Please try again.")
+		h.rejectForm(w, store, ip, "captcha_claims", "The verification was invalid. Please try again.")
 		return nil
 	}
 	got, err := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("answer")))
 	if err != nil || got != want {
-		h.rejectForm(w, store, "The verification answer was incorrect. Please try again.")
+		h.rejectForm(w, store, ip, "captcha_answer", "The verification answer was incorrect. Please try again.")
 		return nil
 	}
 
-	// Message: plain text only, control chars (except newline/tab) rejected,
-	// capped to maxMessageChars (the store backstops at MaxMessageLen).
+	// Message: plain text only. Control chars (except newline/tab) are a hard
+	// reject (400 + friendly message, Q4) — not silently cleaned, so the user
+	// knows why and the operator never sees a silently-mangled message. The
+	// length cap (maxMessageChars) IS a silent truncation (length, not content).
 	msg := r.PostForm.Get("message")
 	if hasDisallowedControl(msg) {
-		h.rejectForm(w, store, "Your message contained characters that are not allowed.")
+		slog.Info("ban-appeal: submission rejected", slog.String("client_ip", ip), slog.String("reason", "control_chars"))
+		writeNeutral(w, http.StatusBadRequest, "Your message contained characters that are not allowed. Please use plain text.")
 		return nil
 	}
 	msg = truncateRunes(strings.TrimSpace(msg), maxMessageChars)
@@ -213,17 +220,21 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 		Scenario:   scenario,
 		Message:    msg,
 	}); err != nil {
+		slog.Error("ban-appeal: failed to persist appeal", slog.String("client_ip", ip), slog.String("err", err.Error()))
 		writeNeutral(w, http.StatusServiceUnavailable, "Your appeal could not be saved. Please try again later.")
 		return nil
 	}
+	slog.Info("ban-appeal: appeal submitted", slog.String("client_ip", ip), slog.String("scenario", scenario))
 	writeHTML(w, http.StatusOK, confirmPage())
 	return nil
 }
 
 // rejectForm re-renders the form with a fresh challenge and an error note,
-// so a failed CAPTCHA/validation can be retried. Status 200 keeps the page
-// non-oracular (no distinct status to probe).
-func (h *Handler) rejectForm(w http.ResponseWriter, store *Store, note string) {
+// so a failed CAPTCHA can be retried. Status 200 keeps the page
+// non-oracular (no distinct status to probe for a CAPTCHA miss). It logs the
+// reason at INFO for operator visibility (expected user error, not abuse).
+func (h *Handler) rejectForm(w http.ResponseWriter, store *Store, ip, reason, note string) {
+	slog.Info("ban-appeal: submission rejected", slog.String("client_ip", ip), slog.String("reason", reason))
 	a, err1 := randDigit()
 	b, err2 := randDigit()
 	salt, err3 := randSalt()
