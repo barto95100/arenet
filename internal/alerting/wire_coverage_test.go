@@ -103,4 +103,5 @@ func TestSourceParamsShapes_AreAllAccountedFor(t *testing.T) {
 	assertParamsFields(t, "CertRenewalFailedParams", CertRenewalFailedParams{}, []string{"domain", "windowSecs"})
 	assertParamsFields(t, "CertManualExpiringParams", CertManualExpiringParams{}, []string{"thresholdDays"})
 	assertParamsFields(t, "SystemHealthParams", SystemHealthParams{}, []string{"component"})
+	assertParamsFields(t, "BanAppealParams", BanAppealParams{}, []string{"windowSecs"})
 }

@@ -67,7 +67,8 @@
 		| 'cert_renewal_failed'
 		| 'system_health'
 		| 'update_available'
-		| 'cert_manual_expiring';
+		| 'cert_manual_expiring'
+		| 'ban_appeal';
 	const SOURCES = $derived(
 		language.current
 			? [
@@ -76,7 +77,8 @@
 					{ value: 'cert_renewal_failed' as SourceName, label: t('alerting.ruleModal.sourceCertRenewalFailed') },
 					{ value: 'system_health' as SourceName, label: t('alerting.ruleModal.sourceSystemHealth') },
 					{ value: 'update_available' as SourceName, label: t('alerting.ruleModal.sourceUpdateAvailable') },
-					{ value: 'cert_manual_expiring' as SourceName, label: t('alerting.ruleModal.sourceCertManualExpiring') }
+					{ value: 'cert_manual_expiring' as SourceName, label: t('alerting.ruleModal.sourceCertManualExpiring') },
+					{ value: 'ban_appeal' as SourceName, label: t('alerting.ruleModal.sourceBanAppeal') }
 				]
 			: [
 					{ value: 'waf_event_rate' as SourceName, label: 'WAF event rate' },
@@ -84,7 +86,8 @@
 					{ value: 'cert_renewal_failed' as SourceName, label: 'Certificate renewal failure' },
 					{ value: 'system_health' as SourceName, label: 'System health' },
 					{ value: 'update_available' as SourceName, label: 'Update available' },
-					{ value: 'cert_manual_expiring' as SourceName, label: 'External cert expiring' }
+					{ value: 'cert_manual_expiring' as SourceName, label: 'External cert expiring' },
+					{ value: 'ban_appeal' as SourceName, label: 'Ban appeal submitted' }
 				]
 	);
 
@@ -193,6 +196,8 @@
 	// v2.52 — cert_manual_expiring had no form at all, so this never left
 	// the backend default of 30. See the payload builder.
 	let certManualThresholdDays = $state(30);
+	// ban_appeal (#363 P3a) — count-over-window of appeal submissions.
+	let banAppealWindowSecs = $state(600);
 
 	// system_health
 	let healthComponent = $state('');
@@ -260,6 +265,8 @@
 		certRenewalWindowSecs = 86400;
 		// cert_manual_expiring
 		certManualThresholdDays = 30;
+		// ban_appeal
+		banAppealWindowSecs = 600;
 		// system_health
 		healthComponent = '';
 		// threshold / state eval params
@@ -325,6 +332,8 @@
 					typeof sp.thresholdDays === 'number' && sp.thresholdDays > 0
 						? sp.thresholdDays
 						: 30;
+			} else if (storedSource === 'ban_appeal') {
+				banAppealWindowSecs = typeof sp.windowSecs === 'number' ? sp.windowSecs : 600;
 			}
 
 			// Decode eval-specific params.
@@ -430,6 +439,11 @@
 				// against your threshold — so `> 0` means "at least one".
 				return { thresholdDays: certManualThresholdDays };
 			}
+			case 'ban_appeal': {
+				// #363 P3a — only the window; the operator sets the
+				// threshold on the rule (e.g. "> 0" = any appeal).
+				return { windowSecs: banAppealWindowSecs };
+			}
 		}
 	}
 
@@ -500,6 +514,13 @@
 				certManualThresholdDays > 365
 			) {
 				validationError = t('alerting.ruleModal.errManualCertDaysRange');
+				return null;
+			}
+		}
+		if (source === 'ban_appeal') {
+			// Mirror backend ban_appeal bounds (source_ban_appeal.go [60s, 7d]).
+			if (banAppealWindowSecs < 60 || banAppealWindowSecs > 604800) {
+				validationError = t('alerting.ruleModal.errBanAppealWindowRange');
 				return null;
 			}
 		}
@@ -769,6 +790,29 @@
 				/>
 				<p class="text-xs text-muted mt-1">
 					{language.current && t('alerting.ruleModal.hintManualCertDays')}
+				</p>
+			</div>
+		{:else if source === 'ban_appeal'}
+			<!-- #363 P3a — ban-appeal submissions over a window. The operator
+			     sets the threshold on the rule below (e.g. "> 0"). -->
+			<div>
+				<label
+					for="ban-appeal-window"
+					class="text-sm font-medium text-secondary mb-1.5 block"
+				>
+					{language.current && t('alerting.ruleModal.labelBanAppealWindow')}
+				</label>
+				<input
+					id="ban-appeal-window"
+					type="number"
+					min="60"
+					max="604800"
+					bind:value={banAppealWindowSecs}
+					data-testid="ban-appeal-window"
+					class="w-full bg-surface border border-border-default rounded-md px-3 py-2 text-sm text-primary"
+				/>
+				<p class="text-xs text-muted mt-1">
+					{language.current && t('alerting.ruleModal.hintBanAppealWindow')}
 				</p>
 			</div>
 		{/if}

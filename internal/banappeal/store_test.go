@@ -177,6 +177,29 @@ func TestG_list_recent_first(t *testing.T) {
 	}
 }
 
+// G_count_since — CountSince counts only appeals at/after the cutoff.
+func TestG_count_since(t *testing.T) {
+	s := openTemp(t)
+	ctx := context.Background()
+	base := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < 4; i++ {
+		withClock(t, base.Add(time.Duration(i)*time.Minute))
+		if _, err := s.Create(ctx, NewAppeal{ClientIP: "203.0.113.1"}); err != nil {
+			t.Fatalf("Create %d: %v", i, err)
+		}
+	}
+	// Appeals at base, +1m, +2m, +3m. Cutoff at +2m → 2 (the +2m and +3m).
+	if n, err := s.CountSince(ctx, base.Add(2*time.Minute)); err != nil || n != 2 {
+		t.Errorf("CountSince(+2m) = %d (err %v); want 2", n, err)
+	}
+	if n, _ := s.CountSince(ctx, base.Add(-time.Hour)); n != 4 {
+		t.Errorf("CountSince(past) = %d; want 4 (all)", n)
+	}
+	if n, _ := s.CountSince(ctx, base.Add(time.Hour)); n != 0 {
+		t.Errorf("CountSince(future) = %d; want 0", n)
+	}
+}
+
 // G_allowlist_coexists — the ban-appeal store and the allowlist store run
 // on the SAME security.db file without stepping on each other (non-
 // regression: Phase 1 adds tables to an existing file).

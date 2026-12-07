@@ -1488,6 +1488,7 @@
 			"sourceWafEventRate": "WAF event rate",
 			"sourceCertExpiry": "Certificate expiry",
 			"sourceCertManualExpiring": "External cert expiring",
+			"sourceBanAppeal": "Ban appeal submitted",
 			"sourceCertRenewalFailed": "Certificate renewal failure",
 			"sourceSystemHealth": "System health",
 			"sourceUpdateAvailable": "Update available",
@@ -1546,6 +1547,7 @@
 			"errExpectedEmpty": "The expected value cannot be empty.",
 			"errWafWindowRange": "The WAF window must be between 60 seconds and 24 hours.",
 			"errCertRenewalWindowRange": "The renewal failure window must be between 60 seconds and 7 days.",
+			"errBanAppealWindowRange": "The ban-appeal window must be between 60 seconds and 7 days.",
 			"errManualCertDaysRange": "The expiry warning window must be between 1 and 365 days.",
 			"toastSaved": "Rule \"{name}\" saved.",
 			"toastCreated": "Rule \"{name}\" created.",
@@ -1556,7 +1558,9 @@
 			"toastRuleResult": "Rule \"{name}\": {line}",
 			"toastRuleErr": "Rule \"{name}\": {err}",
 			"labelManualCertDays": "Warn this many days before expiry",
-			"hintManualCertDays": "Counts your manually uploaded certificates expiring within that many days. The rule then compares that COUNT against your threshold — so “> 0” means “at least one”. ACME certificates are covered by the separate “certificate expiry” source, not this one."
+			"hintManualCertDays": "Counts your manually uploaded certificates expiring within that many days. The rule then compares that COUNT against your threshold — so “> 0” means “at least one”. ACME certificates are covered by the separate “certificate expiry” source, not this one.",
+			"labelBanAppealWindow": "Count appeals over this many seconds",
+			"hintBanAppealWindow": "Counts ban-appeal form submissions in the window (default 600 = 10 min). The rule compares that COUNT against your threshold — so “> 0” means “any appeal”. The alert links to the Ban Appeals history; it never includes the appellant’s message."
 		},
 		"sources": {
 			"updateAvailable": "Update available"
