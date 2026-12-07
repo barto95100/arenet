@@ -1561,6 +1561,8 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 	if u, ok := apiHandler.BanAppealUnbanner().(banappeal.Unbanner); ok {
 		banappeal.SetGlobalUnbanner(u)
 	}
+	// Full audit of signed-link resolve decisions (#363 P3b Q2).
+	banappeal.SetGlobalAuditSink(banAppealAuditSink{h: apiHandler})
 
 	// Step AL.3a — wire the /system/health endpoint with the
 	// 5 component checks. Each check has its own adapter in

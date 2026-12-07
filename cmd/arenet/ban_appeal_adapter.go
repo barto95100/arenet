@@ -18,13 +18,31 @@ package main
 
 import (
 	"context"
-
 	"time"
 
 	"github.com/barto95100/arenet/internal/alerting"
+	"github.com/barto95100/arenet/internal/api"
 	"github.com/barto95100/arenet/internal/banappeal"
 	"github.com/barto95100/arenet/internal/observability"
 )
+
+// banAppealAuditSink bridges banappeal's AuditSink seam (#363 P3b) to the
+// api handler's audit recorder, so the signed-link resolve handler (a
+// data-plane Caddy module) records a full audit entry without importing
+// internal/api or the audit store.
+type banAppealAuditSink struct {
+	h *api.Handler
+}
+
+func (a banAppealAuditSink) RecordResolve(ctx context.Context, ev banappeal.ResolveAudit) {
+	if a.h == nil {
+		return
+	}
+	a.h.RecordBanAppealResolveAudit(ctx, ev.Action, ev.AppealUUID, ev.TargetIP,
+		ev.TokenFingerprint, ev.UnbanDeleted, ev.UnbanError)
+}
+
+var _ banappeal.AuditSink = banAppealAuditSink{}
 
 // banAppealScenarioResolver adapts *observability.Store to the
 // banappeal.BanResolver seam (#363 P2). It resolves ONLY the display

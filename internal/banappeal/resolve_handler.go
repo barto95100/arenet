@@ -18,6 +18,8 @@ package banappeal
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"html"
 	"log/slog"
@@ -117,7 +119,8 @@ func (h *ResolveHandler) serveAct(w http.ResponseWriter, r *http.Request, store 
 		return nil
 	}
 	// Token is read from the POST form (the confirmation page submits it).
-	claims, ok := store.Verify(r.PostForm.Get("token"))
+	rawToken := r.PostForm.Get("token")
+	claims, ok := store.Verify(rawToken)
 	if !ok {
 		// Expired/forged: refused BEFORE touching the store.
 		writeNeutral(w, http.StatusOK, "This link is invalid or has expired.")
@@ -163,27 +166,96 @@ func (h *ResolveHandler) serveAct(w http.ResponseWriter, r *http.Request, store 
 		return nil
 	}
 
+	fp := tokenFingerprint(rawToken)
 	deleted := 0
+	var unbanErr string
 	if status == StatusApproved {
 		// Unban by the SERVER-STORED IP only — never a request value.
 		if ub := GlobalUnbanner(); ub != nil {
-			if n, uerr := ub.UnbanIP(r.Context(), appeal.ClientIP); uerr != nil {
-				slog.Error("ban-appeal: unban failed after approve",
-					slog.String("appeal_uuid", appealUUID), slog.String("err", uerr.Error()))
-				writeHTML(w, http.StatusOK, resolveResultPage(true, appeal.ClientIP, 0,
-					"The appeal was approved, but lifting the restriction did not complete. It may need a retry from the admin UI."))
+			n, uerr := ub.UnbanIP(r.Context(), appeal.ClientIP)
+			if uerr != nil {
+				// Q1 = option A: the appeal STAYS approved (the ban is still
+				// active in LAPI, so the user keeps seeing Access-Denied — no
+				// semantic leak); the operator retries from the admin UI (the
+				// signed link is single-use and now consumed). Q3: surface the
+				// LAPI failure clearly (503), no auto-retry.
+				unbanErr = uerr.Error()
+				slog.Error("ban-appeal: unban failed after approve (appeal stays approved; retry from admin UI)",
+					slog.String("appeal_uuid", appealUUID), slog.String("err", unbanErr))
+				h.auditResolve(r.Context(), ActionApprove, appealUUID, appeal.ClientIP, fp, 0, unbanErr)
+				writeHTML(w, http.StatusServiceUnavailable, resolveResultPage(true, appeal.ClientIP, 0,
+					"The appeal was approved, but lifting the restriction did not complete (the enforcement backend did not respond). Retry from the admin UI."))
 				return nil
-			} else {
-				deleted = n
 			}
+			deleted = n
 		}
 		slog.Info("ban-appeal: appeal approved via signed link",
 			slog.String("appeal_uuid", appealUUID), slog.String("client_ip", appeal.ClientIP), slog.Int("decisions_deleted", deleted))
 	} else {
 		slog.Info("ban-appeal: appeal rejected via signed link", slog.String("appeal_uuid", appealUUID))
 	}
+	h.auditResolve(r.Context(), action, appealUUID, appeal.ClientIP, fp, deleted, unbanErr)
 	writeHTML(w, http.StatusOK, resolveResultPage(status == StatusApproved, appeal.ClientIP, deleted, ""))
 	return nil
+}
+
+// --- audit seam ------------------------------------------------------------
+
+// ResolveAudit is the record of a signed-link appeal decision (#363 P3b Q2).
+// It carries the action, the appeal id, the target IP, a token FINGERPRINT
+// (never the clear token), and the unban result — enough to reconstruct what
+// happened without exposing the capability.
+type ResolveAudit struct {
+	Action           string // approve | reject
+	AppealUUID       string
+	TargetIP         string
+	TokenFingerprint string // sha256(token)[:8], hex
+	UnbanDeleted     int    // LAPI decisions removed (approve only)
+	UnbanError       string // non-empty when the unban failed
+}
+
+// AuditSink records a resolve decision. The cmd/arenet adapter writes it to
+// the audit store with the synthetic actor "ban-appeal-signed-link"
+// (timestamp is stamped by the store). Optional: nil → the slog lines above
+// are the only record.
+type AuditSink interface {
+	RecordResolve(ctx context.Context, ev ResolveAudit)
+}
+
+var globalAuditSink atomic.Pointer[AuditSink]
+
+// SetGlobalAuditSink installs the resolve-audit seam.
+func SetGlobalAuditSink(s AuditSink) {
+	if s == nil {
+		globalAuditSink.Store(nil)
+		return
+	}
+	globalAuditSink.Store(&s)
+}
+
+// GlobalAuditSink returns the installed audit seam, or nil.
+func GlobalAuditSink() AuditSink {
+	p := globalAuditSink.Load()
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+func (h *ResolveHandler) auditResolve(ctx context.Context, action, appealUUID, targetIP, fp string, deleted int, unbanErr string) {
+	if sink := GlobalAuditSink(); sink != nil {
+		sink.RecordResolve(ctx, ResolveAudit{
+			Action: action, AppealUUID: appealUUID, TargetIP: targetIP,
+			TokenFingerprint: fp, UnbanDeleted: deleted, UnbanError: unbanErr,
+		})
+	}
+}
+
+// tokenFingerprint returns sha256(token)[:8] in hex — a stable, non-reversible
+// handle for the audit log that never discloses the capability.
+func tokenFingerprint(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])[:8]
 }
 
 // --- unbanner seam ---------------------------------------------------------

@@ -85,15 +85,10 @@ func (h *Handler) UnbanIP(ctx context.Context, ip string) (int, error) {
 		}
 		deleted += n
 	}
-
-	// Audit the signed-link unban with a synthetic actor (no admin session on
-	// this path — the admin-UI resolve path in P3c records the real actor).
-	h.appendAuditBackground(ctx, "ban-appeal-signed-link", audit.Event{
-		Action:     audit.ActionCrowdSecDecisionDelete,
-		TargetType: "crowdsec_decision",
-		TargetID:   ip,
-		AfterJSON:  mustMarshalForAudit(map[string]any{"ip": ip, "decisionsDeleted": deleted, "via": "ban-appeal-signed-link"}),
-	})
+	// Auditing is the caller's responsibility (it owns the action context):
+	// the signed-link resolve handler records action/appeal/fingerprint; the
+	// P3c admin endpoint records the real session actor. UnbanIP is a pure
+	// capability.
 	return deleted, nil
 }
 
@@ -104,6 +99,11 @@ func (h *Handler) activeDecisionIDsForIP(ctx context.Context, cfg storage.CrowdS
 	qs.Set("ip", ip)
 	qs.Set("contains", "true")
 	probeURL := strings.TrimRight(cfg.LAPIURL, "/") + "/v1/decisions?" + qs.Encode()
+
+	// Bound the list call (Q3): a slow/hung LAPI must not stall the operator's
+	// browser. Same timeout contract as the delete calls.
+	ctx, cancel := context.WithTimeout(ctx, h.crowdSecLAPITimeout(ctx))
+	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, probeURL, nil)
 	if err != nil {
@@ -166,3 +166,25 @@ func (a unbanIPAdapter) UnbanIP(ctx context.Context, ip string) (int, error) {
 // internal/api takes no import of internal/banappeal (the seam interface is
 // structural).
 func (h *Handler) BanAppealUnbanner() any { return unbanIPAdapter{h: h} }
+
+// RecordBanAppealResolveAudit writes the audit record for a signed-link
+// appeal decision (#363 P3b Q2): the action, appeal id, target IP, a token
+// FINGERPRINT (never the clear token), and the unban result. The store
+// stamps the timestamp; the actor is the synthetic "ban-appeal-signed-link".
+// cmd/arenet bridges banappeal's AuditSink seam to this.
+func (h *Handler) RecordBanAppealResolveAudit(ctx context.Context, action, appealUUID, targetIP, tokenFP string, deleted int, unbanErr string) {
+	h.appendAuditBackground(ctx, "ban-appeal-signed-link", audit.Event{
+		Action:     audit.ActionBanAppealResolved,
+		TargetType: "ban_appeal",
+		TargetID:   appealUUID,
+		AfterJSON: mustMarshalForAudit(map[string]any{
+			"action":           action,
+			"appealUUID":       appealUUID,
+			"targetIP":         targetIP,
+			"tokenFingerprint": tokenFP,
+			"decisionsDeleted": deleted,
+			"unbanError":       unbanErr,
+			"via":              "signed-link",
+		}),
+	})
+}
