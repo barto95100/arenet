@@ -849,6 +849,20 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 		logger.Info("ban-appeal storage opened", "path", alPath)
 	}
 
+	// #363 P3b — normalize ARENET_PUBLIC_URL for building absolute signed
+	// appeal links. A malformed value WARNs and falls back to empty (no
+	// absolute email links; the history UI still offers the actions). Never
+	// crashes boot.
+	banAppealPublicURL := ""
+	if cfg.PublicURL != "" {
+		if norm, ok := appconfig.NormalizePublicURL(cfg.PublicURL); ok {
+			banAppealPublicURL = norm
+		} else {
+			logger.Warn("ARENET_PUBLIC_URL is malformed (expected an https origin, e.g. https://admin.example.fr) — ignoring; ban-appeal email links disabled",
+				"value", cfg.PublicURL)
+		}
+	}
+
 	// Step V.1 — the GeoIP City/ASN lookups are now opened and the
 	// country-block adapter installed BEFORE mgr.Start (see the F53/F54
 	// block above), so geoLookup/asnLookup already exist here. Both are
@@ -1541,6 +1555,13 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 	// tokens cannot authenticate (cookie-only mode).
 	apiHandler.SetAPITokenStore(apiTokenStore)
 
+	// #363 P3b — install the LAPI unban seam for the signed ban-appeal
+	// approve action (data-plane resolve handler → api.Handler.UnbanIP).
+	// The adapter is structurally a banappeal.Unbanner.
+	if u, ok := apiHandler.BanAppealUnbanner().(banappeal.Unbanner); ok {
+		banappeal.SetGlobalUnbanner(u)
+	}
+
 	// Step AL.3a — wire the /system/health endpoint with the
 	// 5 component checks. Each check has its own adapter in
 	// system_health_adapters.go that bridges the
@@ -1935,7 +1956,8 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 	// #363 P3a — ban_appeal count-over-window source. Skipped when the
 	// ban-appeal store is unavailable (degraded security.db).
 	if banAppealStore != nil {
-		if err := alertingRegistry.Register(alerting.NewBanAppealSource(banAppealStore)); err != nil {
+		banAppealLinker := banappeal.NewLinkBuilder(banAppealStore, banAppealPublicURL)
+		if err := alertingRegistry.Register(alerting.NewBanAppealSource(banAppealAlertReader{store: banAppealStore}, banAppealLinker)); err != nil {
 			logger.Warn("alerting: register ban_appeal source failed", "err", err)
 		}
 	} else {

@@ -56,25 +56,48 @@ const (
 	banAppealMaxWindowSecs     = 604800 // 7d
 )
 
-// BanAppealCounter is the seam the source reads through. *banappeal.Store
-// satisfies it via CountSince. Declared on the consumer side with a pure
-// stdlib signature so the alerting package takes NO structural dependency
-// on the banappeal package (mirror of WafEventReader / CertEventCounter).
-type BanAppealCounter interface {
+// PendingAppeal is the minimal per-appeal metadata the source may attach to
+// the alert Context so the operator can act: the banned IP (operational,
+// NOT the free-text message) and the appeal id. Defined here with stdlib
+// fields so the alerting package takes no dependency on the banappeal
+// package (the cmd/arenet adapter maps banappeal.Appeal → this).
+type PendingAppeal struct {
+	UUID     string
+	ClientIP string
+}
+
+// BanAppealReader is the seam the source reads through. A cmd/arenet adapter
+// over *banappeal.Store satisfies it. Pure stdlib signatures so alerting
+// takes NO structural dependency on banappeal (mirror of CertEventCounter).
+type BanAppealReader interface {
 	CountSince(ctx context.Context, since time.Time) (int, error)
+	ListPendingSince(ctx context.Context, since time.Time, limit int) ([]PendingAppeal, error)
 }
 
-// BanAppealSource counts ban-appeal submissions over a window.
+// AppealLinker mints absolute signed approve/reject links for an appeal
+// (banappeal.LinkBuilder satisfies it). Optional: nil, or ok=false when the
+// public URL is unset, means the alert carries no absolute action links and
+// the operator uses the history UI instead (#363 P3b decision A).
+type AppealLinker interface {
+	ResolveLinks(appealUUID, targetIP string) (approve, reject string, ok bool)
+}
+
+// maxLinkedAppeals bounds how many per-appeal link sets the alert carries.
+const maxLinkedAppeals = 20
+
+// BanAppealSource counts ban-appeal submissions over a window and, when a
+// linker is wired, attaches per-appeal signed approve/reject links.
 type BanAppealSource struct {
-	counter BanAppealCounter
-	now     func() time.Time // injectable for tests
+	reader BanAppealReader
+	linker AppealLinker     // optional; nil = no action links in the alert
+	now    func() time.Time // injectable for tests
 }
 
-// NewBanAppealSource constructs the source. counter may be nil — Read then
-// returns a boot-degraded error rather than panicking (AC #13 contract,
-// same as the other sources).
-func NewBanAppealSource(counter BanAppealCounter) *BanAppealSource {
-	return &BanAppealSource{counter: counter, now: time.Now}
+// NewBanAppealSource constructs the source. reader may be nil — Read then
+// returns a boot-degraded error rather than panicking (AC #13 contract).
+// linker may be nil (no email action links).
+func NewBanAppealSource(reader BanAppealReader, linker AppealLinker) *BanAppealSource {
+	return &BanAppealSource{reader: reader, linker: linker, now: time.Now}
 }
 
 // Name implements Source.
@@ -98,9 +121,12 @@ func (s *BanAppealSource) ValidateParams(raw json.RawMessage) error {
 }
 
 // Read implements Source. Returns the count of ban-appeal submissions in
-// the window as a Float. Labels carry only the window (no per-appeal data).
+// the window as a Float. Labels carry only the window. When a linker is
+// wired, Context carries per-appeal {ip, approve_url, reject_url} so the
+// alert template can render two action buttons — NEVER the free-text
+// message (PII / XSS).
 func (s *BanAppealSource) Read(ctx context.Context, raw json.RawMessage) (SourceValue, error) {
-	if s.counter == nil {
+	if s.reader == nil {
 		return SourceValue{}, errors.New("ban_appeal: store not wired (boot-degraded)")
 	}
 	var p BanAppealParams
@@ -111,11 +137,34 @@ func (s *BanAppealSource) Read(ctx context.Context, raw json.RawMessage) (Source
 		p.WindowSecs = banAppealDefaultWindowSecs
 	}
 	since := s.now().Add(-time.Duration(p.WindowSecs) * time.Second)
-	count, err := s.counter.CountSince(ctx, since)
+	count, err := s.reader.CountSince(ctx, since)
 	if err != nil {
 		return SourceValue{}, fmt.Errorf("ban_appeal: count: %w", err)
 	}
 	v := FloatValue(float64(count))
 	v.Labels = map[string]string{"window_secs": fmt.Sprintf("%d", p.WindowSecs)}
+
+	// Attach per-appeal signed action links when a linker is configured and
+	// there is something to act on.
+	if count > 0 && s.linker != nil {
+		pending, perr := s.reader.ListPendingSince(ctx, since, maxLinkedAppeals)
+		if perr == nil && len(pending) > 0 {
+			links := make([]map[string]string, 0, len(pending))
+			for _, a := range pending {
+				approve, reject, ok := s.linker.ResolveLinks(a.UUID, a.ClientIP)
+				if !ok {
+					break // public URL unset → no absolute links at all
+				}
+				links = append(links, map[string]string{
+					"ip":          a.ClientIP,
+					"approve_url": approve,
+					"reject_url":  reject,
+				})
+			}
+			if len(links) > 0 {
+				v.Context = map[string]any{"pending": links}
+			}
+		}
+	}
 	return v, nil
 }

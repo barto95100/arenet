@@ -19,6 +19,9 @@ package main
 import (
 	"context"
 
+	"time"
+
+	"github.com/barto95100/arenet/internal/alerting"
 	"github.com/barto95100/arenet/internal/banappeal"
 	"github.com/barto95100/arenet/internal/observability"
 )
@@ -50,3 +53,36 @@ func (a banAppealScenarioResolver) ResolveScenario(ctx context.Context, ip strin
 
 // Interface guard.
 var _ banappeal.BanResolver = banAppealScenarioResolver{}
+
+// banAppealAlertReader adapts *banappeal.Store to the alerting package's
+// BanAppealReader seam (#363 P3a/P3b): the ban_appeal count-over-window
+// source + the per-appeal link enrichment. It maps banappeal.Appeal rows to
+// the alerting.PendingAppeal shape so alerting keeps no dependency on the
+// banappeal package. A nil store is handled by the caller (the source is
+// only registered when the store is available).
+type banAppealAlertReader struct {
+	store *banappeal.Store
+}
+
+func (a banAppealAlertReader) CountSince(ctx context.Context, since time.Time) (int, error) {
+	return a.store.CountSince(ctx, since)
+}
+
+func (a banAppealAlertReader) ListPendingSince(ctx context.Context, since time.Time, limit int) ([]alerting.PendingAppeal, error) {
+	rows, err := a.store.List(ctx, banappeal.ListFilter{
+		Status:       banappeal.StatusPending,
+		CreatedSince: since,
+		Limit:        limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]alerting.PendingAppeal, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, alerting.PendingAppeal{UUID: r.UUID, ClientIP: r.ClientIP})
+	}
+	return out, nil
+}
+
+// Interface guard.
+var _ alerting.BanAppealReader = banAppealAlertReader{}
