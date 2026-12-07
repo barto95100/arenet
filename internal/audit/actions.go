@@ -272,6 +272,10 @@ const (
 	// v2.72 — expiring a decision through the UI. A manual ban could
 	// only be undone with cscli on the host before this.
 	ActionCrowdSecDecisionDelete = "crowdsec_decision_delete"
+	// #363 P3b — a ban appeal was approved or rejected (the signed 1-click
+	// link, actor "ban-appeal-signed-link"; or the P3c admin UI). On approve
+	// the enforcement decisions for the IP are expired via LAPI.
+	ActionBanAppealResolved = "ban_appeal_resolved"
 	// Step CS.3 follow-up — operator-pressed "Reset Security
 	// Automation" button on the Settings UI. DELETE wipes
 	// the persisted watcher credentials AND clears the
@@ -381,6 +385,7 @@ var allActions = []string{
 	ActionCrowdSecReset,
 	ActionCrowdSecDecisionCreate,
 	ActionCrowdSecDecisionDelete,
+	ActionBanAppealResolved,
 	ActionAutomationReset,
 	ActionMaxMindConfigUpdated,
 	ActionMaxMindConfigDeleted,

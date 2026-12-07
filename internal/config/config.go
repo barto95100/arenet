@@ -35,11 +35,36 @@ package config
 import (
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 )
+
+// NormalizePublicURL validates and normalizes an ARENET_PUBLIC_URL value
+// (#363 P3b). It returns the origin (scheme://host[:port], no trailing
+// slash, no path/query/fragment) and ok=true only when raw is a well-formed
+// HTTPS URL with a host. An empty raw returns ("", false) without error
+// (the knob is simply unset). A malformed value also returns ok=false; the
+// caller WARNs and proceeds with no public URL — a bad knob never crashes
+// boot. The knob carries no path opinion; link builders append their own.
+func NormalizePublicURL(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", false
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", false
+	}
+	if !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
+		return "", false
+	}
+	// Origin only: drop any path/query/fragment, strip a trailing slash.
+	return u.Scheme + "://" + u.Host, true
+}
 
 // Config is the resolved runtime configuration. Every field maps
 // 1:1 to a CLI flag + env var + TOML key. The struct mirrors the
@@ -103,6 +128,15 @@ type Config struct {
 	// the emitted Caddy config is byte-identical until the operator opts
 	// in. Env ARENET_BAN_APPEAL_ENABLED, TOML ban-appeal-enabled.
 	BanAppealEnabled bool `toml:"ban-appeal-enabled"`
+
+	// PublicURL is Arenet's public origin (e.g. https://admin.example.fr),
+	// scheme + host only, no path. General-purpose: used to build absolute
+	// links Arenet cannot otherwise form (the #363 ban-appeal approve/reject
+	// email links; future callbacks). Validated/normalized at boot via
+	// NormalizePublicURL — a malformed value WARNs and falls back to empty
+	// (no absolute links), never crashes. Env ARENET_PUBLIC_URL, TOML
+	// public-url.
+	PublicURL string `toml:"public-url"`
 
 	// Dev enables development mode: verbose logging, no TLS
 	// auto-issuance, dev-only landing page. Default false.
@@ -437,6 +471,9 @@ func applyEnv(cfg *Config) {
 		if b, err := strconv.ParseBool(v); err == nil {
 			cfg.BanAppealEnabled = b
 		}
+	}
+	if v, ok := os.LookupEnv("ARENET_PUBLIC_URL"); ok {
+		cfg.PublicURL = v
 	}
 	if v, ok := os.LookupEnv("ARENET_UI_ORIGIN"); ok {
 		cfg.UIOrigin = v

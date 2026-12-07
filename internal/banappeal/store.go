@@ -104,8 +104,9 @@ type NewAppeal struct {
 
 // ListFilter narrows a List call. Zero value = all, most-recent first.
 type ListFilter struct {
-	Status Status // optional exact-status filter
-	Limit  int    // clamped to listLimitCap
+	Status       Status    // optional exact-status filter
+	CreatedSince time.Time // optional: only appeals created at/after this
+	Limit        int       // clamped to listLimitCap
 }
 
 const schemaSQL = `
@@ -249,6 +250,10 @@ func (s *Store) List(ctx context.Context, f ListFilter) ([]Appeal, error) {
 	if f.Status != "" {
 		q += ` AND status = ?`
 		args = append(args, string(f.Status))
+	}
+	if !f.CreatedSince.IsZero() {
+		q += ` AND created_at >= ?`
+		args = append(args, f.CreatedSince.UTC().Unix())
 	}
 	q += ` ORDER BY created_at DESC, id DESC LIMIT ?`
 	args = append(args, limit)

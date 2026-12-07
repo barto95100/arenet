@@ -276,6 +276,41 @@ func TestG_appeal_route_handlers_resolve(t *testing.T) {
 	}
 }
 
+// TestG_resolve_route_omits_crowdsec — the signed-action route
+// (/_arenet/ban-appeal/resolve) also drops the crowdsec gate and is
+// exact-path + Terminal, emitted alongside the form route.
+func TestG_resolve_route_omits_crowdsec(t *testing.T) {
+	routes := httpRoutesOf(t, banAppealONConfig(t))
+	var resolve map[string]any
+	for _, r := range routes {
+		if contains(matchPaths(r), banappeal.MountPathResolve) {
+			resolve = r
+		}
+	}
+	if resolve == nil {
+		t.Fatalf("no ban-appeal resolve route emitted when feature ON")
+	}
+	paths := matchPaths(resolve)
+	if len(paths) != 1 || paths[0] != banappeal.MountPathResolve {
+		t.Errorf("resolve route path = %v; want exactly [%q]", paths, banappeal.MountPathResolve)
+	}
+	if term, _ := resolve["terminal"].(bool); !term {
+		t.Errorf("resolve route must be terminal")
+	}
+	rh, _ := resolve["handle"].([]any)
+	handlers := collectHandlers(rh)
+	if contains(handlers, "crowdsec") {
+		t.Errorf("resolve route chain MUST NOT contain the crowdsec gate: %v", handlers)
+	}
+	if !contains(handlers, banappeal.ResolveHandlerName) {
+		t.Errorf("resolve route missing %q: %v", banappeal.ResolveHandlerName, handlers)
+	}
+	// Same rate-limit treatment as the form route.
+	if !contains(handlers, "rate_limit") {
+		t.Errorf("resolve route missing a rate_limit handler: %v", handlers)
+	}
+}
+
 func contains(ss []string, want string) bool {
 	for _, s := range ss {
 		if s == want {

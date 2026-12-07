@@ -23,22 +23,38 @@ import (
 	"time"
 )
 
-// fakeAppealCounter records the `since` it was asked for and returns a
-// fixed count.
-type fakeAppealCounter struct {
-	count int
-	since time.Time
-	err   error
+// fakeAppealReader records the `since` it was asked for and returns a fixed
+// count + pending list.
+type fakeAppealReader struct {
+	count   int
+	since   time.Time
+	err     error
+	pending []PendingAppeal
 }
 
-func (f *fakeAppealCounter) CountSince(_ context.Context, since time.Time) (int, error) {
+func (f *fakeAppealReader) CountSince(_ context.Context, since time.Time) (int, error) {
 	f.since = since
 	return f.count, f.err
 }
 
+func (f *fakeAppealReader) ListPendingSince(_ context.Context, _ time.Time, _ int) ([]PendingAppeal, error) {
+	return f.pending, nil
+}
+
+// fakeLinker returns fixed links; ok controls whether a public URL is set.
+type fakeLinker struct{ ok bool }
+
+func (l fakeLinker) ResolveLinks(uuid, ip string) (string, string, bool) {
+	if !l.ok {
+		return "", "", false
+	}
+	return "https://admin.example.fr/_arenet/ban-appeal/resolve?token=A-" + uuid,
+		"https://admin.example.fr/_arenet/ban-appeal/resolve?token=R-" + uuid, true
+}
+
 // TestBanAppealSource_Name pins the registry key / AlertRule.Source value.
 func TestBanAppealSource_Name(t *testing.T) {
-	if got := NewBanAppealSource(nil).Name(); got != "ban_appeal" {
+	if got := NewBanAppealSource(nil, nil).Name(); got != "ban_appeal" {
 		t.Errorf("Name = %q; want ban_appeal", got)
 	}
 }
@@ -46,9 +62,9 @@ func TestBanAppealSource_Name(t *testing.T) {
 // TestBanAppealSource_ReadCountsWindow — Read returns the count as a Float
 // and asks the counter for the correct window start.
 func TestBanAppealSource_ReadCountsWindow(t *testing.T) {
-	fc := &fakeAppealCounter{count: 3}
+	fc := &fakeAppealReader{count: 3}
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
-	src := &BanAppealSource{counter: fc, now: func() time.Time { return now }}
+	src := &BanAppealSource{reader: fc, now: func() time.Time { return now }}
 
 	v, err := src.Read(context.Background(), json.RawMessage(`{"windowSecs":600}`))
 	if err != nil {
@@ -71,9 +87,9 @@ func TestBanAppealSource_ReadCountsWindow(t *testing.T) {
 
 // TestBanAppealSource_DefaultWindow — zero window defaults to 10m.
 func TestBanAppealSource_DefaultWindow(t *testing.T) {
-	fc := &fakeAppealCounter{count: 0}
+	fc := &fakeAppealReader{count: 0}
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
-	src := &BanAppealSource{counter: fc, now: func() time.Time { return now }}
+	src := &BanAppealSource{reader: fc, now: func() time.Time { return now }}
 	if _, err := src.Read(context.Background(), json.RawMessage(`{}`)); err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -82,18 +98,65 @@ func TestBanAppealSource_DefaultWindow(t *testing.T) {
 	}
 }
 
-// TestBanAppealSource_NilCounterDegraded — a nil counter returns an error,
+// TestBanAppealSource_NilReaderDegraded — a nil reader returns an error,
 // never a panic (AC #13 degraded-mode contract).
-func TestBanAppealSource_NilCounterDegraded(t *testing.T) {
-	src := NewBanAppealSource(nil)
+func TestBanAppealSource_NilReaderDegraded(t *testing.T) {
+	src := NewBanAppealSource(nil, nil)
 	if _, err := src.Read(context.Background(), json.RawMessage(`{}`)); err == nil {
-		t.Error("Read with nil counter returned no error; want boot-degraded error")
+		t.Error("Read with nil reader returned no error; want boot-degraded error")
+	}
+}
+
+// TestBanAppealSource_LinksWhenLinkerSet — with a linker and pending
+// appeals, Context carries per-appeal approve/reject links (never a message).
+func TestBanAppealSource_LinksWhenLinkerSet(t *testing.T) {
+	fc := &fakeAppealReader{count: 2, pending: []PendingAppeal{
+		{UUID: "u1", ClientIP: "203.0.113.1"},
+		{UUID: "u2", ClientIP: "203.0.113.2"},
+	}}
+	src := NewBanAppealSource(fc, fakeLinker{ok: true})
+	v, err := src.Read(context.Background(), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	pending, ok := v.Context["pending"].([]map[string]string)
+	if !ok || len(pending) != 2 {
+		t.Fatalf("Context.pending = %v; want 2 entries", v.Context["pending"])
+	}
+	if pending[0]["approve_url"] == "" || pending[0]["reject_url"] == "" {
+		t.Errorf("missing action links: %v", pending[0])
+	}
+	for _, p := range pending {
+		if _, bad := p["message"]; bad {
+			t.Error("Context leaked the appeal message; must never include it")
+		}
+	}
+}
+
+// TestBanAppealSource_NoLinksWhenLinkerNil — no linker → no Context links.
+func TestBanAppealSource_NoLinksWhenLinkerNil(t *testing.T) {
+	fc := &fakeAppealReader{count: 2, pending: []PendingAppeal{{UUID: "u1", ClientIP: "203.0.113.1"}}}
+	src := NewBanAppealSource(fc, nil)
+	v, _ := src.Read(context.Background(), json.RawMessage(`{}`))
+	if v.Context != nil {
+		t.Errorf("Context = %v; want nil (no linker)", v.Context)
+	}
+}
+
+// TestBanAppealSource_NoLinksWhenPublicURLUnset — a linker reporting ok=false
+// (public URL unset) yields no absolute links.
+func TestBanAppealSource_NoLinksWhenPublicURLUnset(t *testing.T) {
+	fc := &fakeAppealReader{count: 1, pending: []PendingAppeal{{UUID: "u1", ClientIP: "203.0.113.1"}}}
+	src := NewBanAppealSource(fc, fakeLinker{ok: false})
+	v, _ := src.Read(context.Background(), json.RawMessage(`{}`))
+	if v.Context != nil {
+		t.Errorf("Context = %v; want nil (public URL unset → ok=false)", v.Context)
 	}
 }
 
 // TestBanAppealSource_ValidateParams — window bounds enforced.
 func TestBanAppealSource_ValidateParams(t *testing.T) {
-	src := NewBanAppealSource(nil)
+	src := NewBanAppealSource(nil, nil)
 	if err := src.ValidateParams(json.RawMessage(`{"windowSecs":600}`)); err != nil {
 		t.Errorf("valid window rejected: %v", err)
 	}

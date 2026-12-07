@@ -2196,10 +2196,12 @@ func buildConfigJSON(routes []storage.Route, opts buildOpts) ([]byte, error) {
 		// OMITS the CrowdSec gate so a banned IP can reach the form. Terminal
 		// + exact path → it cannot tunnel to any other path. Omitted entirely
 		// when disabled → byte-identical config (golden).
-		var appealRoute *httpRoute
+		var appealRoute, appealResolveRoute *httpRoute
 		if opts.BanAppealEnabled && opts.CrowdSec.apiKey != "" {
 			ar := buildBanAppealRoute(r.ID, allHosts)
 			appealRoute = &ar
+			rr := buildBanAppealResolveRoute(r.ID, allHosts)
+			appealResolveRoute = &rr
 		}
 
 		// Step I.2: when TLS is on AND the operator asked for an
@@ -2214,10 +2216,11 @@ func buildConfigJSON(routes []storage.Route, opts buildOpts) ([]byte, error) {
 		// that side), so /.well-known/acme-challenge/* is never
 		// shadowed by the 301 — verified by the smoke pass on
 		// staging at I.7.
-		// The appeal route goes FIRST on :80 so even with the 301 upgrade a
-		// banned client can still reach the form over HTTP (exact path only).
+		// The appeal routes go FIRST on :80 so even with the 301 upgrade a
+		// banned client can still reach the form / signed action over HTTP
+		// (exact paths only).
 		if appealRoute != nil {
-			httpRoutes = append(httpRoutes, *appealRoute)
+			httpRoutes = append(httpRoutes, *appealRoute, *appealResolveRoute)
 		}
 		if r.TLSEnabled && r.RedirectToHTTPS {
 			// Passthrough route also serves under HTTPS-only
@@ -2237,7 +2240,7 @@ func buildConfigJSON(routes []storage.Route, opts buildOpts) ([]byte, error) {
 		}
 		if r.TLSEnabled {
 			if appealRoute != nil {
-				httpsRoutes = append(httpsRoutes, *appealRoute)
+				httpsRoutes = append(httpsRoutes, *appealRoute, *appealResolveRoute)
 			}
 			if passthroughRoute != nil {
 				httpsRoutes = append(httpsRoutes, *passthroughRoute)
@@ -4206,32 +4209,46 @@ func perimeterGateHandlers(r storage.Route, opts buildOpts) []map[string]any {
 // fine per-IP budgets live in the handler. MatchExact → the bare path, never
 // a "/*" subtree, so there is no tunneling surface.
 func buildBanAppealRoute(routeID string, hosts []string) httpRoute {
+	return buildBanAppealExactRoute(routeID, hosts, banappeal.MountPath, banappeal.HandlerName, "ban-appeal")
+}
+
+// buildBanAppealResolveRoute (#363 P3b) emits the sibling exact-path route
+// serving the signed approve/reject action at banappeal.MountPathResolve.
+// Same no-gate, Terminal, MatchExact treatment — the HMAC signature in the
+// token is the capability; the handler does GET-confirm/POST-act.
+func buildBanAppealResolveRoute(routeID string, hosts []string) httpRoute {
+	return buildBanAppealExactRoute(routeID, hosts, banappeal.MountPathResolve, banappeal.ResolveHandlerName, "ban-appeal-resolve")
+}
+
+// buildBanAppealExactRoute builds one dedicated exact-path Terminal route
+// (chain [metrics, rate_limit, <handler>]) with NO perimeter gate.
+func buildBanAppealExactRoute(routeID string, hosts []string, path, handlerName, zoneSuffix string) httpRoute {
 	metricsHandler := map[string]any{"handler": metrics.HandlerName, "route_id": routeID}
 	rl := map[string]any{
 		"handler": "rate_limit",
 		"rate_limits": map[string]any{
-			banAppealZoneName(routeID): map[string]any{
+			banAppealZoneName(routeID, zoneSuffix): map[string]any{
 				"key":        defaultRateLimitKey,
 				"window":     banAppealRateWindow,
 				"max_events": banAppealRateMaxEvents,
 			},
 		},
 	}
-	chain := []map[string]any{metricsHandler, rl, {"handler": banappeal.HandlerName}}
+	chain := []map[string]any{metricsHandler, rl, {"handler": handlerName}}
 	return httpRoute{
 		Match: []matcherSet{{
 			Host: hosts,
-			Path: []string{banappeal.MountPath}, // exact, no "/*"
+			Path: []string{path}, // exact, no "/*"
 		}},
 		Handle:   []map[string]any{wrapInSubroute(chain)},
 		Terminal: true,
 	}
 }
 
-// banAppealZoneName is the per-route Caddy rate-limit zone for the appeal
-// path. Stable across reloads.
-func banAppealZoneName(routeID string) string {
-	return fmt.Sprintf("route-%s-ban-appeal", routeID)
+// banAppealZoneName is the per-route Caddy rate-limit zone for a ban-appeal
+// path. Stable across reloads; suffix distinguishes form vs resolve.
+func banAppealZoneName(routeID, suffix string) string {
+	return fmt.Sprintf("route-%s-%s", routeID, suffix)
 }
 
 // banAppealRateWindow / banAppealRateMaxEvents bound the coarse per-path
