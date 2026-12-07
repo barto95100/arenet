@@ -123,6 +123,7 @@ import (
 	"github.com/caddyserver/caddy/v2"
 
 	"github.com/barto95100/arenet/internal/accessdenied"
+	"github.com/barto95100/arenet/internal/banappeal"
 	"github.com/barto95100/arenet/internal/alerting"
 	"github.com/barto95100/arenet/internal/allowlist"
 	"github.com/barto95100/arenet/internal/api"
@@ -520,6 +521,9 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 	// #362 — operator contact details for the access-denied page,
 	// resolved into the body at emit time (empty → contact block omitted).
 	mgr.SetContactInfo(cfg.ContactEmail, cfg.ContactFormURL)
+	// #363 P2 — emit the public /_arenet/ban-appeal route (only takes
+	// effect when CrowdSec is also configured; see buildBanAppealRoute).
+	mgr.SetBanAppealEnabled(cfg.BanAppealEnabled)
 	if csKey != "" {
 		effURL := csURL
 		if effURL == "" {
@@ -830,6 +834,19 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 	if rbErr := allowlistResolver.Rebuild(ctx); rbErr != nil {
 		logger.Warn("allowlist: initial rebuild failed — exempting nobody until next mutation",
 			"err", rbErr)
+	}
+
+	// #363 P2 — ban-appeal store, on the SAME dedicated security.db file as
+	// the allowlist (its own handle; WAL + busy_timeout let them coexist). A
+	// nil store (degraded DB) makes the ban-appeal handler serve a neutral
+	// 503, so the feature fails safe without touching the data plane.
+	banAppealStore, baErr := banappeal.Open(ctx, alPath)
+	if baErr != nil {
+		logger.Warn("ban-appeal: security DB unavailable — appeal form will serve 503 (fail-safe)",
+			"path", alPath, "err", baErr)
+		banAppealStore = nil
+	} else {
+		logger.Info("ban-appeal storage opened", "path", alPath)
 	}
 
 	// Step V.1 — the GeoIP City/ASN lookups are now opened and the
@@ -1489,6 +1506,14 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 	// simply get the classic 403 — fail-safe.
 	accessdenied.SetGlobalClientIPFn(ipExtractor.ClientIP)
 	accessdenied.SetGlobalActiveBanLookup(accessDeniedBanLookup{store: obsStore})
+
+	// #363 P2 — install the ban-appeal handler seams: the store it writes to
+	// and signs with, the same trusted-proxy client-IP resolver, and a
+	// scenario resolver over the local decision_event mirror (NO LAPI; the
+	// client IP is the authoritative key, never a client-supplied id).
+	banappeal.SetGlobalStore(banAppealStore)
+	banappeal.SetGlobalClientIPFn(ipExtractor.ClientIP)
+	banappeal.SetGlobalBanResolver(banAppealScenarioResolver{store: obsStore})
 
 	// Generate setup token if the users bucket is empty. The token
 	// is logged at Info so the operator can paste it into /setup.

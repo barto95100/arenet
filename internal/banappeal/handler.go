@@ -1,0 +1,442 @@
+// Arenet - Homelab-friendly reverse proxy with integrated security
+// Copyright (C) 2026  The Arenet Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as
+// published by the Free Software Foundation, either version 3 of the
+// License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see https://www.gnu.org/licenses/.
+
+package banappeal
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+	"html"
+	"log/slog"
+	"math/big"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+	"unicode"
+
+	"github.com/caddyserver/caddy/v2"
+	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
+)
+
+const (
+	// ModuleID is the Caddy module identifier emitted by caddymgr on the
+	// dedicated ban-appeal route.
+	ModuleID = "http.handlers.arenet_ban_appeal"
+	// HandlerName is the short handler name in the emitted Caddy JSON.
+	// Referenced from internal/caddymgr so this package is pulled in for
+	// its init()-time RegisterModule (mirror of accessdenied/errorvars).
+	HandlerName = "arenet_ban_appeal"
+
+	// MountPath is the single exact path the handler is mounted on. The
+	// "_arenet" prefix is a reserved AreNET namespace (#363 P2 D-P2).
+	MountPath = "/_arenet/ban-appeal"
+
+	// maxBodyBytes caps a POST body (D4). Ample for a short plain-text
+	// appeal + the CAPTCHA fields; blocks bulk injection.
+	maxBodyBytes = 2 << 10 // 2 KiB
+	// maxMessageChars is the user-facing message cap; the store backstops
+	// at MaxMessageLen (1000 runes).
+	maxMessageChars = 500
+	// captchaTTL bounds how long a rendered CAPTCHA challenge stays valid.
+	captchaTTL = 10 * time.Minute
+
+	// Per-IP sliding-window budgets (the client IP is the banned entity,
+	// so a per-IP budget subsumes a per-decision_id one — decision_id is 0
+	// in P2). GET mints challenges (cheaper) and is more generous than POST.
+	getMaxPerWindow  = 30
+	postMaxPerWindow = 6
+	rateWindow       = 10 * time.Minute
+)
+
+// ClientIPFunc is the trusted-proxy-aware client-IP seam, identical in
+// shape to accessdenied.ClientIPFunc so one cmd/arenet wiring covers both.
+type ClientIPFunc func(r *http.Request) string
+
+// BanResolver resolves the ban scenario for a client IP from the local
+// decision_event mirror (NO LAPI call). Used only to capture display
+// context server-side at submit time; never to key identity (the client IP
+// is the authoritative key). found=false → scenario stored empty.
+type BanResolver interface {
+	ResolveScenario(ctx context.Context, ip string) (scenario string, found bool)
+}
+
+func init() {
+	caddy.RegisterModule(Handler{})
+}
+
+// Handler is the arenet_ban_appeal middleware serving the public appeal
+// form. It carries no JSON config — its dependencies are process-wide
+// seams installed by cmd/arenet (Caddy builds Handler from JSON and cannot
+// inject Go pointers — the constraint countryblock/accessdenied solved).
+type Handler struct{}
+
+// CaddyModule returns the module info. Value receiver: Caddy calls this on
+// a zero value to discover the type (mirror of accessdenied/errorvars).
+func (Handler) CaddyModule() caddy.ModuleInfo {
+	return caddy.ModuleInfo{
+		ID:  ModuleID,
+		New: func() caddy.Module { return new(Handler) },
+	}
+}
+
+// ServeHTTP serves the appeal form (GET) and submission (POST) on the
+// single mount path. Every response is marked no-store (each GET embeds a
+// fresh expiring challenge). A missing store seam (degraded boot) yields a
+// neutral 503 so nothing panics. This handler runs on a dedicated route
+// whose chain deliberately OMITS the CrowdSec gate, so it is reachable by a
+// banned IP — it is therefore the whole public attack surface and validates
+// all input itself.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, _ caddyhttp.Handler) error {
+	setNoStore(w)
+	store := GlobalStore()
+	if store == nil {
+		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
+		return nil
+	}
+	ip := resolveClientIP(r)
+
+	switch r.Method {
+	case http.MethodGet:
+		return h.serveForm(w, ip, store)
+	case http.MethodPost:
+		return h.serveSubmit(w, r, ip, store)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		writeNeutral(w, http.StatusMethodNotAllowed, "Method not allowed.")
+		return nil
+	}
+}
+
+// serveForm renders the generic appeal form with a fresh signed CAPTCHA
+// challenge. It performs NO ban lookup — the form is identical whether or
+// not the IP is banned, so the page is not an oracle for ban status.
+func (h *Handler) serveForm(w http.ResponseWriter, ip string, store *Store) error {
+	if !getLimiter.allow(ip) {
+		slog.Warn("ban-appeal: rate limit triggered", slog.String("client_ip", ip), slog.String("phase", "get"))
+		writeNeutral(w, http.StatusTooManyRequests, "Too many requests. Please wait a few minutes and try again.")
+		return nil
+	}
+	a, err1 := randDigit()
+	b, err2 := randDigit()
+	salt, err3 := randSalt()
+	if err1 != nil || err2 != nil || err3 != nil {
+		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
+		return nil
+	}
+	token, err := store.Sign(map[string]string{
+		"a":    strconv.Itoa(a),
+		"b":    strconv.Itoa(b),
+		"salt": salt,
+	}, captchaTTL)
+	if err != nil {
+		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
+		return nil
+	}
+	writeHTML(w, http.StatusOK, formPage(a, b, token, ""))
+	return nil
+}
+
+// serveSubmit validates the body-capped submission (CAPTCHA + plain-text
+// message), rate-limits by IP, resolves the scenario SERVER-SIDE from the
+// client IP, and persists a pending appeal.
+//
+// decision_id stays 0 in P2 by anti-IDOR design. The P3 unban resolves
+// active decisions dynamically against LAPI at approval time. NEVER populate
+// decision_id from a client-supplied identifier, even "for consistency".
+func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string, store *Store) error {
+	// Body cap FIRST (before parsing): a hostile client cannot make us buffer
+	// megabytes. MaxBytesReader makes ParseForm fail once the cap is exceeded.
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	if err := r.ParseForm(); err != nil {
+		slog.Warn("ban-appeal: submission body too large or malformed", slog.String("client_ip", ip))
+		writeNeutral(w, http.StatusBadRequest, "Your submission could not be processed.")
+		return nil
+	}
+	if !postLimiter.allow(ip) {
+		slog.Warn("ban-appeal: rate limit triggered", slog.String("client_ip", ip), slog.String("phase", "post"))
+		writeNeutral(w, http.StatusTooManyRequests, "Too many requests. Please wait a few minutes and try again.")
+		return nil
+	}
+
+	// CAPTCHA: verify the signed challenge and the arithmetic answer.
+	token := r.PostForm.Get("challenge")
+	claims, ok := store.Verify(token)
+	if !ok {
+		h.rejectForm(w, store, ip, "captcha_token", "The verification expired or was invalid. Please try again.")
+		return nil
+	}
+	want, err := captchaExpected(claims)
+	if err != nil {
+		h.rejectForm(w, store, ip, "captcha_claims", "The verification was invalid. Please try again.")
+		return nil
+	}
+	got, err := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("answer")))
+	if err != nil || got != want {
+		h.rejectForm(w, store, ip, "captcha_answer", "The verification answer was incorrect. Please try again.")
+		return nil
+	}
+
+	// Message: plain text only. Control chars (except newline/tab) are a hard
+	// reject (400 + friendly message, Q4) — not silently cleaned, so the user
+	// knows why and the operator never sees a silently-mangled message. The
+	// length cap (maxMessageChars) IS a silent truncation (length, not content).
+	msg := r.PostForm.Get("message")
+	if hasDisallowedControl(msg) {
+		slog.Info("ban-appeal: submission rejected", slog.String("client_ip", ip), slog.String("reason", "control_chars"))
+		writeNeutral(w, http.StatusBadRequest, "Your message contained characters that are not allowed. Please use plain text.")
+		return nil
+	}
+	msg = truncateRunes(strings.TrimSpace(msg), maxMessageChars)
+
+	// Identity is SERVER-DERIVED only. Any decision_id / scenario / ip fields
+	// in the request are ignored (anti-IDOR, G_no_client_supplied_identifier).
+	scenario := ""
+	if resolver := GlobalBanResolver(); resolver != nil {
+		if sc, found := resolver.ResolveScenario(r.Context(), ip); found {
+			scenario = sc
+		}
+	}
+	if _, err := store.Create(r.Context(), NewAppeal{
+		ClientIP:   ip,
+		DecisionID: 0, // see the anti-IDOR note above.
+		Scenario:   scenario,
+		Message:    msg,
+	}); err != nil {
+		slog.Error("ban-appeal: failed to persist appeal", slog.String("client_ip", ip), slog.String("err", err.Error()))
+		writeNeutral(w, http.StatusServiceUnavailable, "Your appeal could not be saved. Please try again later.")
+		return nil
+	}
+	slog.Info("ban-appeal: appeal submitted", slog.String("client_ip", ip), slog.String("scenario", scenario))
+	writeHTML(w, http.StatusOK, confirmPage())
+	return nil
+}
+
+// rejectForm re-renders the form with a fresh challenge and an error note,
+// so a failed CAPTCHA can be retried. Status 200 keeps the page
+// non-oracular (no distinct status to probe for a CAPTCHA miss). It logs the
+// reason at INFO for operator visibility (expected user error, not abuse).
+func (h *Handler) rejectForm(w http.ResponseWriter, store *Store, ip, reason, note string) {
+	slog.Info("ban-appeal: submission rejected", slog.String("client_ip", ip), slog.String("reason", reason))
+	a, err1 := randDigit()
+	b, err2 := randDigit()
+	salt, err3 := randSalt()
+	if err1 != nil || err2 != nil || err3 != nil {
+		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
+		return
+	}
+	token, err := store.Sign(map[string]string{"a": strconv.Itoa(a), "b": strconv.Itoa(b), "salt": salt}, captchaTTL)
+	if err != nil {
+		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
+		return
+	}
+	writeHTML(w, http.StatusOK, formPage(a, b, token, note))
+}
+
+// captchaExpected returns a+b from verified claims.
+func captchaExpected(claims map[string]string) (int, error) {
+	a, err := strconv.Atoi(claims["a"])
+	if err != nil {
+		return 0, err
+	}
+	b, err := strconv.Atoi(claims["b"])
+	if err != nil {
+		return 0, err
+	}
+	return a + b, nil
+}
+
+// hasDisallowedControl reports whether s has a control rune other than the
+// permitted whitespace (newline, carriage return, tab).
+func hasDisallowedControl(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
+			return true
+		}
+	}
+	return false
+}
+
+// --- client IP ------------------------------------------------------------
+
+func resolveClientIP(r *http.Request) string {
+	if fn := GlobalClientIPFn(); fn != nil {
+		return fn(r)
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// --- randomness ------------------------------------------------------------
+
+// randDigit returns a uniform int in [1,9].
+func randDigit() (int, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(9))
+	if err != nil {
+		return 0, err
+	}
+	return int(n.Int64()) + 1, nil
+}
+
+// randSalt returns 8 random bytes, base64url, binding each challenge so two
+// GETs differ even for the same arithmetic.
+func randSalt() (string, error) {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// --- limiters (package singletons; tests may replace) ----------------------
+
+var (
+	getLimiter  = newSlidingLimiter(getMaxPerWindow, rateWindow)
+	postLimiter = newSlidingLimiter(postMaxPerWindow, rateWindow)
+)
+
+// --- seams (atomic.Pointer late-install, mirror of accessdenied) -----------
+
+var (
+	globalStore       atomic.Pointer[Store]
+	globalBanResolver atomic.Pointer[BanResolver]
+	globalClientIPFn  atomic.Pointer[ClientIPFunc]
+)
+
+// SetGlobalStore installs the process-wide appeal store the handler writes
+// to and signs with. nil clears it (the handler then serves a neutral 503).
+func SetGlobalStore(s *Store) { globalStore.Store(s) }
+
+// GlobalStore returns the installed store, or nil.
+func GlobalStore() *Store { return globalStore.Load() }
+
+// SetGlobalBanResolver installs the scenario resolver seam. nil clears it
+// (scenario is then stored empty).
+func SetGlobalBanResolver(r BanResolver) {
+	if r == nil {
+		globalBanResolver.Store(nil)
+		return
+	}
+	globalBanResolver.Store(&r)
+}
+
+// GlobalBanResolver returns the installed resolver, or nil.
+func GlobalBanResolver() BanResolver {
+	p := globalBanResolver.Load()
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+// SetGlobalClientIPFn installs the trusted-proxy-aware client-IP seam.
+func SetGlobalClientIPFn(fn ClientIPFunc) {
+	if fn == nil {
+		globalClientIPFn.Store(nil)
+		return
+	}
+	globalClientIPFn.Store(&fn)
+}
+
+// GlobalClientIPFn returns the installed client-IP seam, or nil.
+func GlobalClientIPFn() ClientIPFunc {
+	p := globalClientIPFn.Load()
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+// --- response helpers ------------------------------------------------------
+
+// setNoStore forbids caching of the form (fresh expiring challenge per GET).
+func setNoStore(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+}
+
+func writeHTML(w http.ResponseWriter, status int, body string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(body))
+}
+
+func writeNeutral(w http.ResponseWriter, status int, msg string) {
+	writeHTML(w, status, neutralPage(msg))
+}
+
+// Interface guard: Handler is a Caddy HTTP middleware.
+var _ caddyhttp.MiddlewareHandler = (*Handler)(nil)
+
+// --- pages (self-contained, no JS, no external assets) ---------------------
+
+func formPage(a, b int, token, note string) string {
+	noteHTML := ""
+	if note != "" {
+		noteHTML = `<p class="note">` + html.EscapeString(note) + `</p>`
+	}
+	return pageShell("Appeal a restriction", fmt.Sprintf(`
+    <h1>Appeal a restriction</h1>
+    <p>If you believe access was restricted in error, you may submit a short
+       message for review. Your network address is recorded automatically.</p>
+    %s
+    <form method="post" action="%s" accept-charset="utf-8">
+      <label for="message">Your message</label>
+      <textarea id="message" name="message" rows="5" maxlength="%d"
+                placeholder="Explain briefly why you believe this was a mistake."></textarea>
+      <label for="answer">Verification: what is %d + %d?</label>
+      <input id="answer" name="answer" type="text" inputmode="numeric"
+             autocomplete="off" required>
+      <input type="hidden" name="challenge" value="%s">
+      <button type="submit">Submit appeal</button>
+    </form>`,
+		noteHTML, html.EscapeString(MountPath), maxMessageChars, a, b, html.EscapeString(token)))
+}
+
+func confirmPage() string {
+	return pageShell("Appeal received", `
+    <h1>Appeal received</h1>
+    <p>Your appeal has been recorded and will be reviewed. You may close this page.</p>`)
+}
+
+func neutralPage(msg string) string {
+	return pageShell("Appeal a restriction", `
+    <h1>Appeal a restriction</h1>
+    <p>`+html.EscapeString(msg)+`</p>`)
+}
+
+func pageShell(title, inner string) string {
+	return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>` + html.EscapeString(title) + `</title>
+<style>
+  body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#1a1a1a}
+  h1{font-size:1.4rem} label{display:block;margin:1rem 0 .25rem;font-weight:600}
+  textarea,input[type=text]{width:100%;padding:.5rem;border:1px solid #bbb;border-radius:6px;box-sizing:border-box}
+  button{margin-top:1rem;padding:.6rem 1.2rem;border:0;border-radius:6px;background:#1a1a1a;color:#fff;font:inherit;cursor:pointer}
+  .note{padding:.6rem .8rem;background:#fde8e8;border:1px solid #f5a6a6;border-radius:6px}
+  @media(prefers-color-scheme:dark){body{background:#111;color:#eee}textarea,input[type=text]{background:#1b1b1b;color:#eee;border-color:#444}button{background:#eee;color:#111}.note{background:#3a1d1d;border-color:#7a2d2d}}
+</style></head><body>` + inner + `
+</body></html>`
+}

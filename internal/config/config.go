@@ -96,6 +96,14 @@ type Config struct {
 	ContactEmail   string `toml:"contact-email"`
 	ContactFormURL string `toml:"contact-form-url"`
 
+	// BanAppealEnabled turns on the public self-serve ban-appeal form
+	// (#363): when true AND CrowdSec is configured, Arenet emits a
+	// dedicated exact-path route at /_arenet/ban-appeal, reachable even by
+	// a banned IP (its chain omits the CrowdSec gate). Default false, so
+	// the emitted Caddy config is byte-identical until the operator opts
+	// in. Env ARENET_BAN_APPEAL_ENABLED, TOML ban-appeal-enabled.
+	BanAppealEnabled bool `toml:"ban-appeal-enabled"`
+
 	// Dev enables development mode: verbose logging, no TLS
 	// auto-issuance, dev-only landing page. Default false.
 	Dev bool `toml:"dev"`
@@ -423,6 +431,11 @@ func applyEnv(cfg *Config) {
 	if v, ok := os.LookupEnv("ARENET_ALLOW_EMPTY_USERS"); ok {
 		if b, err := strconv.ParseBool(v); err == nil {
 			cfg.AllowEmptyUsers = b
+		}
+	}
+	if v, ok := os.LookupEnv("ARENET_BAN_APPEAL_ENABLED"); ok {
+		if b, err := strconv.ParseBool(v); err == nil {
+			cfg.BanAppealEnabled = b
 		}
 	}
 	if v, ok := os.LookupEnv("ARENET_UI_ORIGIN"); ok {
