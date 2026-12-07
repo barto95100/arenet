@@ -306,6 +306,22 @@ func (s *Store) Resolve(ctx context.Context, appealUUID string, status Status, b
 	return a, nil
 }
 
+// CountSince returns the number of appeals created at or after t. Backs the
+// ban_appeal count-over-window alert source (P3a). Index-friendly
+// (created_at is indexed).
+func (s *Store) CountSince(ctx context.Context, t time.Time) (int, error) {
+	if s == nil || s.db == nil {
+		return 0, errors.New("banappeal: store closed")
+	}
+	var n int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM ban_appeals WHERE created_at >= ?`, t.UTC().Unix()).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("banappeal: count since: %w", err)
+	}
+	return n, nil
+}
+
 // --- signing seed lifecycle ------------------------------------------------
 
 // loadOrCreateSeed reads the singleton signing seed, generating and

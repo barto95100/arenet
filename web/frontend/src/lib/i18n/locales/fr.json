@@ -1488,6 +1488,7 @@
 			"sourceWafEventRate": "Taux d'événements WAF",
 			"sourceCertExpiry": "Expiration de certificat",
 			"sourceCertManualExpiring": "Cert externe expirant",
+			"sourceBanAppeal": "Appel de ban soumis",
 			"sourceCertRenewalFailed": "Échec de renouvellement de certificat",
 			"sourceSystemHealth": "État système",
 			"sourceUpdateAvailable": "Mise à jour disponible",
@@ -1546,6 +1547,7 @@
 			"errExpectedEmpty": "La valeur attendue ne peut pas être vide.",
 			"errWafWindowRange": "La fenêtre WAF doit être comprise entre 60 secondes et 24 heures.",
 			"errCertRenewalWindowRange": "La fenêtre d'échec de renouvellement doit être comprise entre 60 secondes et 7 jours.",
+			"errBanAppealWindowRange": "La fenêtre d'appels de ban doit être comprise entre 60 secondes et 7 jours.",
 			"errManualCertDaysRange": "Le délai d'alerte avant expiration doit être compris entre 1 et 365 jours.",
 			"toastSaved": "Règle \"{name}\" enregistrée.",
 			"toastCreated": "Règle \"{name}\" créée.",
@@ -1556,7 +1558,9 @@
 			"toastRuleResult": "Règle \"{name}\" : {line}",
 			"toastRuleErr": "Règle \"{name}\" : {err}",
 			"labelManualCertDays": "Prévenir ce nombre de jours avant expiration",
-			"hintManualCertDays": "Compte vos certificats importés à la main qui expirent dans ce délai. La règle compare ensuite ce NOMBRE à votre seuil — « > 0 » signifie donc « au moins un ». Les certificats ACME sont couverts par la source « expiration de certificat », pas par celle-ci."
+			"hintManualCertDays": "Compte vos certificats importés à la main qui expirent dans ce délai. La règle compare ensuite ce NOMBRE à votre seuil — « > 0 » signifie donc « au moins un ». Les certificats ACME sont couverts par la source « expiration de certificat », pas par celle-ci.",
+			"labelBanAppealWindow": "Compter les appels sur ce nombre de secondes",
+			"hintBanAppealWindow": "Compte les soumissions du formulaire d'appel de ban dans la fenêtre (défaut 600 = 10 min). La règle compare ce NOMBRE à votre seuil — « > 0 » signifie donc « tout appel ». L'alerte renvoie vers l'historique des appels ; elle n'inclut jamais le message de l'appelant."
 		},
 		"sources": {
 			"updateAvailable": "Mise à jour disponible"

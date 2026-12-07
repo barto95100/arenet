@@ -1932,6 +1932,15 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 	} else {
 		logger.Info("alerting: cert_renewal_failed source skipped (observability store unavailable)")
 	}
+	// #363 P3a — ban_appeal count-over-window source. Skipped when the
+	// ban-appeal store is unavailable (degraded security.db).
+	if banAppealStore != nil {
+		if err := alertingRegistry.Register(alerting.NewBanAppealSource(banAppealStore)); err != nil {
+			logger.Warn("alerting: register ban_appeal source failed", "err", err)
+		}
+	} else {
+		logger.Info("alerting: ban_appeal source skipped (ban-appeal store unavailable)")
+	}
 	if err := alertingRegistry.Register(alerting.NewSystemHealthSource(healthChecker)); err != nil {
 		logger.Warn("alerting: register system_health source failed", "err", err)
 	}
