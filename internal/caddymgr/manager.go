@@ -73,6 +73,12 @@ import (
 	// route so {arenet.request.*} resolves on a catch-all 404 too.
 	"github.com/barto95100/arenet/internal/errorvars"
 
+	// #363 P2 — arenet_ban_appeal handler. Side-effect registers the
+	// module; the name/mount-path consts are used by buildBanAppealRoute.
+	// Globals (store, ban resolver, client-IP fn) are installed by
+	// cmd/arenet via the package setters — caddymgr only emits the route.
+	"github.com/barto95100/arenet/internal/banappeal"
+
 	// #R-TOPO-real-health-probe (Stage B, 2026-06-04) — registers
 	// the arenet_topology_hc events handler so the apps.events.
 	// subscriptions block buildConfigJSON emits is resolvable at
@@ -188,6 +194,11 @@ type CaddyManager struct {
 	// the apps.crowdsec block entirely AND skips the per-route
 	// handler prepend (AC #13 fail-open at boot).
 	crowdsec crowdsecConfig
+
+	// banAppealEnabled (#363 P2) toggles emitting the public
+	// /_arenet/ban-appeal route. Pushed via SetBanAppealEnabled
+	// before Start; default false → byte-identical config.
+	banAppealEnabled bool
 
 	// normalTrafficExcludePaths (Step V.1.3) is the operator-
 	// supplied path-prefix extension to the V.1.2 hardcoded
@@ -388,6 +399,15 @@ func (m *CaddyManager) SetAccessLogDefaults(configuredPath, dataDir string) {
 	m.mu.Lock()
 	m.accessLogConfiguredPath = configuredPath
 	m.accessLogDataDir = dataDir
+	m.mu.Unlock()
+}
+
+// SetBanAppealEnabled toggles emission of the public /_arenet/ban-appeal
+// route (#363 P2). Call before Start / a reload; takes effect on the next
+// applyLocked re-render.
+func (m *CaddyManager) SetBanAppealEnabled(enabled bool) {
+	m.mu.Lock()
+	m.banAppealEnabled = enabled
 	m.mu.Unlock()
 }
 
@@ -911,6 +931,7 @@ func (m *CaddyManager) applyLocked(ctx context.Context) error {
 		DNSProviders:              dnsProviders,
 		ForwardAuthProviders:      fwdAuthMap,
 		CrowdSec:                  m.crowdsec,
+		BanAppealEnabled:          m.banAppealEnabled,
 		ManagedDomains:            managedDomains,
 		NormalTrafficExcludePaths: m.normalTrafficExcludePaths,
 		ErrorTemplates:            errorTemplatesMap,
@@ -1511,6 +1532,13 @@ type buildOpts struct {
 	// time. Read from BoltDB on every applyLocked (AC #14:
 	// preserved on every Caddy reload).
 	ManagedDomains []storage.ManagedDomain
+
+	// BanAppealEnabled (#363 P2) emits a dedicated exact-path
+	// /_arenet/ban-appeal route per host, before the main route,
+	// whose chain omits the CrowdSec gate so a banned IP can
+	// reach the appeal form. Only emitted when true AND
+	// CrowdSec.apiKey != "". Default false → byte-identical config.
+	BanAppealEnabled bool
 
 	// NormalTrafficExcludePaths (Step V.1.3) is the
 	// operator-supplied path-prefix extension to the V.1.2
@@ -2161,6 +2189,19 @@ func buildConfigJSON(routes []storage.Route, opts buildOpts) ([]byte, error) {
 			passthroughRoute = &pr
 		}
 
+		// #363 P2 — public ban-appeal route. When the feature is on AND
+		// CrowdSec is active, emit a dedicated exact-path /_arenet/ban-appeal
+		// route per host, placed FIRST (before the 301 / passthrough / main
+		// route) so it claims that one exact path, and with a chain that
+		// OMITS the CrowdSec gate so a banned IP can reach the form. Terminal
+		// + exact path → it cannot tunnel to any other path. Omitted entirely
+		// when disabled → byte-identical config (golden).
+		var appealRoute *httpRoute
+		if opts.BanAppealEnabled && opts.CrowdSec.apiKey != "" {
+			ar := buildBanAppealRoute(r.ID, allHosts)
+			appealRoute = &ar
+		}
+
 		// Step I.2: when TLS is on AND the operator asked for an
 		// automatic HTTP→HTTPS upgrade, the HTTP-side route serves
 		// a 301 instead of the proxy. The HTTPS-side keeps the
@@ -2173,6 +2214,11 @@ func buildConfigJSON(routes []storage.Route, opts buildOpts) ([]byte, error) {
 		// that side), so /.well-known/acme-challenge/* is never
 		// shadowed by the 301 — verified by the smoke pass on
 		// staging at I.7.
+		// The appeal route goes FIRST on :80 so even with the 301 upgrade a
+		// banned client can still reach the form over HTTP (exact path only).
+		if appealRoute != nil {
+			httpRoutes = append(httpRoutes, *appealRoute)
+		}
 		if r.TLSEnabled && r.RedirectToHTTPS {
 			// Passthrough route also serves under HTTPS-only
 			// when the operator opted into the redirect; on the
@@ -2190,6 +2236,9 @@ func buildConfigJSON(routes []storage.Route, opts buildOpts) ([]byte, error) {
 			httpRoutes = append(httpRoutes, route)
 		}
 		if r.TLSEnabled {
+			if appealRoute != nil {
+				httpsRoutes = append(httpsRoutes, *appealRoute)
+			}
 			if passthroughRoute != nil {
 				httpsRoutes = append(httpsRoutes, *passthroughRoute)
 			}
@@ -4141,6 +4190,57 @@ func perimeterGateHandlers(r storage.Route, opts buildOpts) []map[string]any {
 	}
 	return gates
 }
+
+// buildBanAppealRoute returns the dedicated httpRoute that serves the
+// public ban-appeal form (#363 P2) at the single EXACT path
+// banappeal.MountPath on the given hosts. It is emitted BEFORE the main
+// route and is Terminal, so it claims that one exact path and nothing else.
+//
+// Its handler chain is deliberately minimal — [metrics, rate_limit,
+// arenet_ban_appeal] — and OMITS the CrowdSec gate (and the other perimeter
+// gates: country-block, IP-filter, WAF). That omission is the whole point:
+// a CrowdSec-banned IP must be able to reach the appeal form. The handler
+// does its own hardening (exact path, body cap, plain-text, internal CAPTCHA,
+// per-IP rate limit, server-derived identity only — see internal/banappeal).
+// The rate_limit here is a coarse per-path outer wall (by remote.host); the
+// fine per-IP budgets live in the handler. MatchExact → the bare path, never
+// a "/*" subtree, so there is no tunneling surface.
+func buildBanAppealRoute(routeID string, hosts []string) httpRoute {
+	metricsHandler := map[string]any{"handler": metrics.HandlerName, "route_id": routeID}
+	rl := map[string]any{
+		"handler": "rate_limit",
+		"rate_limits": map[string]any{
+			banAppealZoneName(routeID): map[string]any{
+				"key":        defaultRateLimitKey,
+				"window":     banAppealRateWindow,
+				"max_events": banAppealRateMaxEvents,
+			},
+		},
+	}
+	chain := []map[string]any{metricsHandler, rl, {"handler": banappeal.HandlerName}}
+	return httpRoute{
+		Match: []matcherSet{{
+			Host: hosts,
+			Path: []string{banappeal.MountPath}, // exact, no "/*"
+		}},
+		Handle:   []map[string]any{wrapInSubroute(chain)},
+		Terminal: true,
+	}
+}
+
+// banAppealZoneName is the per-route Caddy rate-limit zone for the appeal
+// path. Stable across reloads.
+func banAppealZoneName(routeID string) string {
+	return fmt.Sprintf("route-%s-ban-appeal", routeID)
+}
+
+// banAppealRateWindow / banAppealRateMaxEvents bound the coarse per-path
+// outer wall on the appeal route (the fine per-IP budgets are in the
+// handler). A banned human retrying a few times stays well under this.
+const (
+	banAppealRateWindow    = 10 * time.Minute
+	banAppealRateMaxEvents = 40
+)
 
 // buildAuthPassthroughRoute returns the httpRoute that
 // reverse-proxies a single path prefix on the route's Host(s)
