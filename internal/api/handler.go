@@ -392,6 +392,10 @@ type Handler struct {
 	// adapter over crowdsec.GetGlobalConsumer. Nil-tolerant: unset
 	// (or mirror not configured) → enabled=false envelope, not 5xx.
 	streamLiveness StreamLivenessReader
+	// banAppealStore (#363 P3c) is the admin read/resolve surface for the
+	// Ban Appeals history UI (list, resolve-from-UI, rotate signing key).
+	// Nil-tolerant: unset → the endpoints answer 503 "not configured".
+	banAppealStore BanAppealAdminStore
 	// crowdsecJWT (Step CS.2.C) caches the LAPI machine-
 	// auth JWT used by the Scenarios tab's /v1/alerts proxy.
 	// Always non-nil after NewHandler; singleflight-deduped

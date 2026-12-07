@@ -107,7 +107,8 @@
 		"navSettings": "Paramètres",
 		"navErrorPages": "Pages d'erreur",
 		"navAuditLog": "Journal d'audit",
-		"navApiDocs": "Documentation API"
+		"navApiDocs": "Documentation API",
+		"navBanAppeals": "Appels de ban"
 	},
 	"allowlists": {
 		"title": "Listes d'autorisation",
@@ -2759,5 +2760,35 @@
 		"latencyAria": "Temps serveur et temps total, en millisecondes",
 		"latencyHint": "L’écart entre les deux courbes est le transfert de la réponse : le serveur avait fini, le visiteur téléchargeait encore. Une coupure dans une courbe signifie que ce point portait trop peu de requêtes pour le quantile choisi.",
 		"quantileAria": "Quantile rapporté par les courbes de latence"
+	},
+	"banAppeals": {
+		"title": "Appels de ban",
+		"subtitle": "Examinez les appels soumis par les clients restreints.",
+		"rotateKey": "Renouveler la clé de signature",
+		"filterLabel": "Filtrer par statut",
+		"filterAll": "Tous",
+		"filterPending": "En attente",
+		"filterApproved": "Approuvés",
+		"filterRejected": "Rejetés",
+		"errorTitle": "Impossible de charger les appels",
+		"emptyTitle": "Aucun appel de ban",
+		"emptyDesc": "Les appels soumis via le formulaire public apparaîtront ici.",
+		"colWhen": "Quand",
+		"colIp": "IP",
+		"colScenario": "Scénario",
+		"colMessage": "Message",
+		"colStatus": "Statut",
+		"colActions": "Actions",
+		"status_pending": "En attente",
+		"status_approved": "Approuvé",
+		"status_rejected": "Rejeté",
+		"approve": "Approuver",
+		"reject": "Rejeter",
+		"toastApproved": "Appel approuvé — {n} décision(s) active(s) levée(s).",
+		"toastRejected": "Appel rejeté.",
+		"toastRotated": "Clé de signature renouvelée — {n} lien(s) en attente invalidé(s).",
+		"rotateConfirmTitle": "Renouveler la clé de signature ?",
+		"rotateConfirmBody": "Cela invalide TOUS les liens d'appel en attente ({n} en attente). Les appelants avec un ancien lien devront soumettre un nouvel appel.",
+		"rotateConfirmButton": "Renouveler la clé"
 	}
 }

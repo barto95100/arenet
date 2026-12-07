@@ -1563,6 +1563,10 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 	}
 	// Full audit of signed-link resolve decisions (#363 P3b Q2).
 	banappeal.SetGlobalAuditSink(banAppealAuditSink{h: apiHandler})
+	// #363 P3c — admin Ban Appeals history + resolve + key rotation.
+	if banAppealStore != nil {
+		apiHandler.SetBanAppealStore(banAppealStore)
+	}
 
 	// Step AL.3a — wire the /system/health endpoint with the
 	// 5 component checks. Each check has its own adapter in
