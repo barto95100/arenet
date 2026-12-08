@@ -18,6 +18,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/barto95100/arenet/internal/alerting"
@@ -57,16 +58,23 @@ type banAppealScenarioResolver struct {
 	store *observability.Store
 }
 
-// ResolveScenario implements banappeal.BanResolver.
-func (a banAppealScenarioResolver) ResolveScenario(ctx context.Context, ip string) (string, bool) {
+// ResolveScenario implements banappeal.BanResolver. It forwards the lookup
+// error so the handler can distinguish an authoritative "not banned"
+// (banned=false, err=nil → drop the submission, #404) from a degraded lookup
+// (err != nil → fail open and persist). A nil store is a degraded lookup, not
+// a "not banned" verdict.
+func (a banAppealScenarioResolver) ResolveScenario(ctx context.Context, ip string) (string, bool, error) {
 	if a.store == nil {
-		return "", false
+		return "", false, fmt.Errorf("ban-appeal: scenario resolver store unavailable")
 	}
 	ban, found, err := a.store.ActiveBanForIP(ctx, ip)
-	if err != nil || !found {
-		return "", false
+	if err != nil {
+		return "", false, err
 	}
-	return ban.Scenario, true
+	if !found {
+		return "", false, nil
+	}
+	return ban.Scenario, true, nil
 }
 
 // Interface guard.

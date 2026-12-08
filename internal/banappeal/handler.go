@@ -71,11 +71,20 @@ const (
 type ClientIPFunc func(r *http.Request) string
 
 // BanResolver resolves the ban scenario for a client IP from the local
-// decision_event mirror (NO LAPI call). Used only to capture display
-// context server-side at submit time; never to key identity (the client IP
-// is the authoritative key). found=false → scenario stored empty.
+// decision_event mirror (NO LAPI call). It is used both to capture display
+// context server-side at submit time AND to gate persistence (#404): an
+// authoritative "not banned" answer means the submission is ignored. Never
+// used to key identity (the client IP is the authoritative key).
+//
+// The three returns are distinct on purpose:
+//   - banned=true  → an active ban exists; scenario is its (possibly empty) value.
+//   - banned=false, err=nil → AUTHORITATIVELY not banned; the handler drops
+//     the submission (neutral success, nothing persisted).
+//   - err != nil → the lookup could not be performed (degraded DB); the
+//     handler must fail OPEN and persist with an empty scenario, so a
+//     transient error never swallows a genuinely-banned user's appeal.
 type BanResolver interface {
-	ResolveScenario(ctx context.Context, ip string) (scenario string, found bool)
+	ResolveScenario(ctx context.Context, ip string) (scenario string, banned bool, err error)
 }
 
 func init() {
@@ -208,9 +217,30 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 
 	// Identity is SERVER-DERIVED only. Any decision_id / scenario / ip fields
 	// in the request are ignored (anti-IDOR, G_no_client_supplied_identifier).
+	//
+	// Persistence is gated on an AUTHORITATIVE ban verdict (#404): a valid
+	// submission from an IP that is provably not banned is dropped with the
+	// SAME neutral success as a real one (no status/body/header oracle —
+	// G_not_banned_response_is_indistinguishable), so the admin history is not
+	// polluted with empty-scenario appeals from non-banned IPs. A lookup that
+	// cannot be performed fails OPEN (persist), so a degraded DB never swallows
+	// a genuinely-banned user's appeal.
 	scenario := ""
 	if resolver := GlobalBanResolver(); resolver != nil {
-		if sc, found := resolver.ResolveScenario(r.Context(), ip); found {
+		sc, banned, err := resolver.ResolveScenario(r.Context(), ip)
+		switch {
+		case err != nil:
+			// Degraded lookup: fail open, persist with empty scenario.
+			slog.Warn("ban-appeal: ban lookup failed, persisting fail-open",
+				slog.String("actor", "ban-appeal-submit"),
+				slog.String("client_ip", ip), slog.String("err", err.Error()))
+		case !banned:
+			// Authoritatively not banned: drop silently, same neutral success.
+			slog.Info("ban-appeal: submission from non-banned IP ignored",
+				slog.String("client_ip", ip))
+			writeHTML(w, http.StatusOK, confirmPage())
+			return nil
+		default:
 			scenario = sc
 		}
 	}

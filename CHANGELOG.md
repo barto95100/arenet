@@ -26,6 +26,19 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
   way. Finishes what #363 P3a started — the pending list was already built but
   dropped the scenario, UUID and links before they reached the template.
 
+### Fixed
+
+- **Ban-appeal: empty appeals from non-banned IPs (#404)** — a valid POST to
+  `/_arenet/ban-appeal` was persisted even when the client IP had no active ban
+  in the `decision_event` mirror, so the admin **Security → Ban Appeals**
+  history filled with empty-scenario appeals from IPs that were never banned.
+  Submission is now gated on an authoritative ban verdict: a provably not-banned
+  IP is answered with the same neutral success page but nothing is persisted,
+  while a failed lookup (degraded metrics DB) still fails open and records the
+  appeal so a genuinely-banned user is never silently dropped. The not-banned
+  response is byte-, header- and status-identical to a real success, so ban
+  status is not leaked as an oracle.
+
 ## [2.88.0] - 2026-12-07
 
 ### Added
