@@ -12,6 +12,8 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+## [2.88.1] - 2026-12-08
+
 ### Added
 
 - **Ban-appeal alert template placeholders (#405)** — the `ban_appeal` alert
@@ -38,6 +40,19 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
   appeal so a genuinely-banned user is never silently dropped. The not-banned
   response is byte-, header- and status-identical to a real success, so ban
   status is not leaked as an oracle.
+
+### Documentation
+
+- **CrowdSec: `cscli`-origin decisions and the stream delta (#397)** — the
+  operator CrowdSec guide (EN + FR) now documents that a hand-added
+  `cscli decisions add` is not delivered over the LAPI `/v1/decisions/stream`
+  delta the decision mirror consumes — only the full fetch at startup picks it
+  up. Such a decision can be absent from the `decision_event` mirror (and from
+  `/security/decisions`, the branded Access-Denied page and the ban-appeal
+  flow) while `cscli decisions list` still shows it as active. This is expected
+  CrowdSec behaviour, not a mirror regression; the note gives the two reliable
+  mirror-test paths (restart after the add, or ban via Arenet's WAF / Security
+  Automation path).
 
 ## [2.88.0] - 2026-12-07
 
@@ -311,7 +326,8 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
   collapsed rows before the counted table)
   ([#352](https://github.com/barto95100/arenet/pull/352)).
 
-[Unreleased]: https://github.com/barto95100/arenet/compare/v2.88.0...HEAD
+[Unreleased]: https://github.com/barto95100/arenet/compare/v2.88.1...HEAD
+[2.88.1]: https://github.com/barto95100/arenet/compare/v2.88.0...v2.88.1
 [2.88.0]: https://github.com/barto95100/arenet/compare/v2.87.4...v2.88.0
 [2.87.4]: https://github.com/barto95100/arenet/compare/v2.87.3...v2.87.4
 [2.87.3]: https://github.com/barto95100/arenet/compare/v2.87.2...v2.87.3
