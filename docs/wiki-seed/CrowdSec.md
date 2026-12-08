@@ -292,6 +292,10 @@ Every CrowdSec block emits a `decision_event` row in the SQLite `decision_event`
 
 The `/security/decisions` page renders these with filter by origin + scenario + time. The unified `/logs` shows them alongside WAF / auth / rate-limit events.
 
+> **A hand-added `cscli decisions add` may not show up in the mirror until the next restart.** CrowdSec's LAPI does not deliver `cscli`-origin decisions over the `/v1/decisions/stream` delta that Arenet's decision mirror consumes — only the full fetch performed at startup picks them up. So a decision you add manually with `sudo cscli decisions add …` can be **absent from the `decision_event` table** (and therefore from `/security/decisions`, the branded Access-Denied page and the ban-appeal flow) even while `sudo cscli decisions list` shows it as active. This is expected CrowdSec behaviour, **not** a mirror regression — don't chase it as a bug.
+>
+> To see a ban in the mirror immediately, either **restart Arenet** after the `cscli` add (the boot full fetch ingests every active decision), or produce the ban through Arenet's own **WAF / Security Automation** path (a decision Arenet pushes to LAPI), which *is* carried on the stream delta normally.
+
 ---
 
 ## Verifying the integration is live
