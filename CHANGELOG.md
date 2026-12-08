@@ -12,7 +12,19 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
-_Nothing yet — the next change lands here._
+### Added
+
+- **Ban-appeal alert template placeholders (#405)** — the `ban_appeal` alert
+  source now surfaces the signed approve/reject links, the history-UI link and
+  the appeal's IP / scenario / UUID through the notification template
+  (`{{.Context.approve_url}}`, `{{.Context.reject_url}}`, `{{.Context.history_url}}`,
+  `{{.Context.client_ip}}`, `{{.Context.scenario}}`, `{{.Context.appeal_uuid}}`,
+  plus the full `{{range .Context.pending}}` list). The flat fields mirror the
+  first pending appeal; `history_url` is the always-present backstop when a
+  window holds several. URLs render empty (so `{{if}}` branches skip) unless
+  `ARENET_PUBLIC_URL` is set, while the IP / scenario / UUID are emitted either
+  way. Finishes what #363 P3a started — the pending list was already built but
+  dropped the scenario, UUID and links before they reached the template.
 
 ## [2.88.0] - 2026-12-07
 

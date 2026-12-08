@@ -27,6 +27,12 @@ const (
 	// approve/reject action (#363 P3b). Under the reserved /_arenet/ space.
 	MountPathResolve = "/_arenet/ban-appeal/resolve"
 
+	// historyUIPath is the SvelteKit route of the Ban Appeals history UI
+	// (#363 P3c, Security → Ban Appeals). NOT under /_arenet/ — it is an
+	// authenticated admin-plane page, reached by the operator, never a banned
+	// client. HistoryURL concatenates it onto the public origin (#405).
+	historyUIPath = "/security/ban-appeals"
+
 	// ActionApprove / ActionReject are the signed-token action claim values.
 	ActionApprove = "approve"
 	ActionReject  = "reject"
@@ -75,6 +81,19 @@ func (b *LinkBuilder) ResolveLinks(appealUUID, targetIP string) (approve, reject
 		return "", "", false
 	}
 	return approve, reject, true
+}
+
+// HistoryURL returns the absolute URL of the Ban Appeals history UI
+// (Security → Ban Appeals), concatenating the operator's public origin with
+// the UI path (#405). ok=false when the public URL is unset — callers then
+// render an empty history link, the same degrade contract as ResolveLinks.
+// Unlike ResolveLinks it signs nothing, so a nil store is irrelevant here;
+// only the public origin gates it.
+func (b *LinkBuilder) HistoryURL() (history string, ok bool) {
+	if b == nil || b.publicURL == "" {
+		return "", false
+	}
+	return b.publicURL + historyUIPath, true
 }
 
 func (b *LinkBuilder) signedLink(appealUUID, targetIP, action string) (string, error) {
