@@ -12,6 +12,17 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+### Changed
+
+- **Release pipeline gates on a green main CI (#407)** — `release.yml` now runs a
+  `preflight` job that refuses to build or publish a release unless the `ci`
+  workflow for the tagged commit concluded `success`. The workflow builds
+  artefacts but runs no tests of its own, so a `v*` tag on a red main used to
+  ship anyway (v2.88.0 was tagged from a main whose frontend CI had been broken
+  since ban-appeal phase 3c). The gate (`scripts/require-main-green.sh`, replayed
+  by `scripts/test-require-main-green.sh`) blocks on red, cancelled or missing CI
+  runs and waits out an in-progress one; a `workflow_dispatch` dry-run is a no-op.
+
 ## [2.88.1] - 2026-12-08
 
 ### Added
