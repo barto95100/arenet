@@ -64,3 +64,20 @@ func TestG_email_links_omitted_when_public_url_empty(t *testing.T) {
 		t.Error("ok=true with a nil store; want false")
 	}
 }
+
+// G_history_url_absolute_when_public_url_set — HistoryURL concatenates the
+// public origin with the history UI path; empty + ok=false when unset (#405).
+// It signs nothing, so a nil store is irrelevant — only the origin gates it.
+func TestG_history_url(t *testing.T) {
+	s := openTemp(t)
+	if h, ok := NewLinkBuilder(s, "https://admin.example.fr").HistoryURL(); !ok || h != "https://admin.example.fr/security/ban-appeals" {
+		t.Errorf("HistoryURL = %q ok=%v; want https://admin.example.fr/security/ban-appeals", h, ok)
+	}
+	if h, ok := NewLinkBuilder(s, "").HistoryURL(); ok || h != "" {
+		t.Errorf("HistoryURL with empty public URL = %q ok=%v; want empty/false", h, ok)
+	}
+	// nil store, origin set → still a history link (no signing needed).
+	if h, ok := NewLinkBuilder(nil, "https://admin.example.fr").HistoryURL(); !ok || h == "" {
+		t.Errorf("HistoryURL with nil store = %q ok=%v; want a link (no signing)", h, ok)
+	}
+}

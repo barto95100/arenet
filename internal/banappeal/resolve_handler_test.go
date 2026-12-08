@@ -305,6 +305,35 @@ func TestG_unban_failure_503_stays_approved(t *testing.T) {
 	}
 }
 
+// G_links_signed_match_resolve_handler — an approve_url minted by LinkBuilder
+// (the link the alerting template renders, #405) is accepted end-to-end by the
+// resolve handler: same seed, same claim keys, same TTL. Proves the email
+// button actually resolves + unbans, not merely that a token verifies in
+// isolation. Bites if LinkBuilder and the handler ever diverge on claims.
+func TestG_links_signed_match_resolve_handler(t *testing.T) {
+	h, store, ub, _, appeal := setupResolve(t)
+	lb := NewLinkBuilder(store, "https://admin.example.fr")
+	approve, _, ok := lb.ResolveLinks(appeal.UUID, appeal.ClientIP)
+	if !ok {
+		t.Fatal("ResolveLinks ok=false with a public URL set")
+	}
+	u, err := url.Parse(approve)
+	if err != nil {
+		t.Fatalf("parse approve_url: %v", err)
+	}
+	rec := postResolve(t, h, url.Values{"token": {u.Query().Get("token")}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST of a LinkBuilder token = %d; want 200", rec.Code)
+	}
+	got, _, _ := store.GetByUUID(context.Background(), appeal.UUID)
+	if got.Status != StatusApproved {
+		t.Errorf("LinkBuilder approve_url not accepted by /resolve: status %q", got.Status)
+	}
+	if !ub.called || ub.gotIP != appeal.ClientIP {
+		t.Errorf("unban not triggered by LinkBuilder token: called=%v ip=%q", ub.called, ub.gotIP)
+	}
+}
+
 type errTest string
 
 func (e errTest) Error() string { return string(e) }

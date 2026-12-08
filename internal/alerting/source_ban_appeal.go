@@ -64,6 +64,10 @@ const (
 type PendingAppeal struct {
 	UUID     string
 	ClientIP string
+	// Scenario is the CrowdSec scenario captured at submit time (#405).
+	// Operational, not user-controlled, so safe to surface in an alert. May
+	// be empty (e.g. appeal from an IP no longer in the mirror — see #404).
+	Scenario string
 }
 
 // BanAppealReader is the seam the source reads through. A cmd/arenet adapter
@@ -80,6 +84,11 @@ type BanAppealReader interface {
 // the operator uses the history UI instead (#363 P3b decision A).
 type AppealLinker interface {
 	ResolveLinks(appealUUID, targetIP string) (approve, reject string, ok bool)
+	// HistoryURL returns the absolute URL of the Ban Appeals history UI
+	// (#405). ok=false when the public URL is unset, so the alert renders an
+	// empty history link and the operator still has the per-appeal detail in
+	// the UI. Signs nothing — gated only on the public origin.
+	HistoryURL() (history string, ok bool)
 }
 
 // maxLinkedAppeals bounds how many per-appeal link sets the alert carries.
@@ -121,10 +130,12 @@ func (s *BanAppealSource) ValidateParams(raw json.RawMessage) error {
 }
 
 // Read implements Source. Returns the count of ban-appeal submissions in
-// the window as a Float. Labels carry only the window. When a linker is
-// wired, Context carries per-appeal {ip, approve_url, reject_url} so the
-// alert template can render two action buttons — NEVER the free-text
-// message (PII / XSS).
+// the window as a Float. Labels carry only the window. When there are pending
+// appeals, Context carries the flat first-appeal fields (client_ip, scenario,
+// appeal_uuid, approve_url, reject_url, history_url) plus the full `pending`
+// list (each entry: ip, scenario, appeal_uuid, approve_url, reject_url) so the
+// alert template can render action buttons and per-appeal detail — NEVER the
+// free-text message (PII / XSS). URLs are empty unless a public URL is set.
 func (s *BanAppealSource) Read(ctx context.Context, raw json.RawMessage) (SourceValue, error) {
 	if s.reader == nil {
 		return SourceValue{}, errors.New("ban_appeal: store not wired (boot-degraded)")
@@ -144,25 +155,57 @@ func (s *BanAppealSource) Read(ctx context.Context, raw json.RawMessage) (Source
 	v := FloatValue(float64(count))
 	v.Labels = map[string]string{"window_secs": fmt.Sprintf("%d", p.WindowSecs)}
 
-	// Attach per-appeal signed action links when a linker is configured and
-	// there is something to act on.
-	if count > 0 && s.linker != nil {
+	// Enrich the alert Context so the operator's template can render action
+	// links and per-appeal detail (#363 P3a / #405). Two layers, both gated
+	// only on there being pending appeals to act on:
+	//
+	//   - operational metadata (ip, scenario, appeal_uuid) is emitted whenever
+	//     count>0 — it does NOT depend on PUBLIC_URL (the mail body is useful
+	//     even without clickable links);
+	//   - the signed approve/reject URLs and the history_url are emitted only
+	//     when a linker reports a public URL (ok=true); otherwise they render
+	//     as empty strings and the template's {{if .Context.approve_url}}
+	//     branch is simply skipped.
+	//
+	// The top-level flat keys (client_ip, scenario, ...) mirror the FIRST
+	// pending appeal — the common "> 0 with a tight window + cooldown = one
+	// appeal" case. When a window legitimately holds several, history_url is
+	// the always-present backstop and {{range .Context.pending}} exposes them
+	// all. NEVER the appellant's free-text message (PII / XSS).
+	if count > 0 {
 		pending, perr := s.reader.ListPendingSince(ctx, since, maxLinkedAppeals)
 		if perr == nil && len(pending) > 0 {
+			historyURL := ""
+			if s.linker != nil {
+				if hu, ok := s.linker.HistoryURL(); ok {
+					historyURL = hu
+				}
+			}
 			links := make([]map[string]string, 0, len(pending))
 			for _, a := range pending {
-				approve, reject, ok := s.linker.ResolveLinks(a.UUID, a.ClientIP)
-				if !ok {
-					break // public URL unset → no absolute links at all
+				approve, reject := "", ""
+				if s.linker != nil {
+					if ap, rj, ok := s.linker.ResolveLinks(a.UUID, a.ClientIP); ok {
+						approve, reject = ap, rj
+					}
 				}
 				links = append(links, map[string]string{
 					"ip":          a.ClientIP,
+					"scenario":    a.Scenario,
+					"appeal_uuid": a.UUID,
 					"approve_url": approve,
 					"reject_url":  reject,
 				})
 			}
-			if len(links) > 0 {
-				v.Context = map[string]any{"pending": links}
+			first := links[0]
+			v.Context = map[string]any{
+				"pending":     links,
+				"client_ip":   first["ip"],
+				"scenario":    first["scenario"],
+				"appeal_uuid": first["appeal_uuid"],
+				"approve_url": first["approve_url"],
+				"reject_url":  first["reject_url"],
+				"history_url": historyURL,
 			}
 		}
 	}

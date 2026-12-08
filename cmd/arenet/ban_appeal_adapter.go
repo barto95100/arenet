@@ -97,7 +97,7 @@ func (a banAppealAlertReader) ListPendingSince(ctx context.Context, since time.T
 	}
 	out := make([]alerting.PendingAppeal, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, alerting.PendingAppeal{UUID: r.UUID, ClientIP: r.ClientIP})
+		out = append(out, alerting.PendingAppeal{UUID: r.UUID, ClientIP: r.ClientIP, Scenario: r.Scenario})
 	}
 	return out, nil
 }
