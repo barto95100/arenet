@@ -221,16 +221,18 @@ describe('Sidebar', () => {
 		expect(hrefs).not.toContain('/security/decisions');
 		// The catch-all route /security/[routeId] doesn't resolve to a
 		// single static href; make sure no DRILL-DOWN link points under
-		// /security/. The one deliberate exception is /security/allowlists
-		// (#364), a real top-level nav destination that happens to live
-		// under /security/ for URL organisation — the Security section's
-		// own page, not a per-route drill-down.
+		// /security/. The deliberate exceptions are real top-level nav
+		// destinations that happen to live under /security/ for URL
+		// organisation — the Security section's own pages, not per-route
+		// drill-downs: /security/allowlists (#364) and /security/ban-appeals
+		// (#363 P3c).
 		const securitySubLinks = hrefs.filter(
 			(h) =>
 				h !== null &&
 				h.startsWith('/security/') &&
 				h !== '/security' &&
-				h !== '/security/allowlists'
+				h !== '/security/allowlists' &&
+				h !== '/security/ban-appeals'
 		);
 		expect(securitySubLinks).toEqual([]);
 	});
