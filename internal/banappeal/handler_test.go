@@ -18,9 +18,11 @@ package banappeal
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -33,14 +35,17 @@ const testIP = "203.0.113.50"
 
 var reChallenge = regexp.MustCompile(`name="challenge" value="([^"]+)"`)
 
-// stubResolver is a BanResolver returning a fixed scenario.
+// stubResolver is a BanResolver returning a fixed scenario. err models a
+// degraded lookup (store closed / DB error): banned is then meaningless and
+// the handler must fail OPEN (persist), never treat the IP as not-banned.
 type stubResolver struct {
 	scenario string
 	found    bool
+	err      error
 }
 
-func (s stubResolver) ResolveScenario(context.Context, string) (string, bool) {
-	return s.scenario, s.found
+func (s stubResolver) ResolveScenario(context.Context, string) (string, bool, error) {
+	return s.scenario, s.found, s.err
 }
 
 var nextNoop = caddyhttp.HandlerFunc(func(http.ResponseWriter, *http.Request) error { return nil })
@@ -274,8 +279,9 @@ func TestG_post_body_cap(t *testing.T) {
 // TestG_message_plain_text_capped — control chars are rejected; an overlong
 // (but under body-cap) message is truncated at maxMessageChars.
 func TestG_message_plain_text_capped(t *testing.T) {
-	// Control char → rejected, no persist.
-	h, store := setupHandler(t, stubResolver{})
+	// Control char → rejected, no persist. (Banned stub so persistence is
+	// gated only by the message check, not the #404 ban gate.)
+	h, store := setupHandler(t, stubResolver{found: true})
 	token, answer := solve(t, h, store)
 	doPOST(t, h, url.Values{"challenge": {token}, "answer": {answer}, "message": {"bad\x00nul"}})
 	if n := countAppeals(t, store); n != 0 {
@@ -283,7 +289,7 @@ func TestG_message_plain_text_capped(t *testing.T) {
 	}
 
 	// Overlong plain message → truncated at maxMessageChars.
-	h2, store2 := setupHandler(t, stubResolver{})
+	h2, store2 := setupHandler(t, stubResolver{found: true})
 	token2, answer2 := solve(t, h2, store2)
 	long := strings.Repeat("a", maxMessageChars+200) // 700 ASCII bytes < 2 KiB
 	doPOST(t, h2, url.Values{"challenge": {token2}, "answer": {answer2}, "message": {long}})
@@ -299,7 +305,7 @@ func TestG_message_plain_text_capped(t *testing.T) {
 // TestG_rate_limit_per_ip — over-budget submissions from one IP are refused
 // with 429 and do not persist; GET minting is also limited.
 func TestG_rate_limit_per_ip(t *testing.T) {
-	h, store := setupHandler(t, stubResolver{})
+	h, store := setupHandler(t, stubResolver{found: true})
 	// Shrink budgets for the test.
 	postLimiter = newSlidingLimiter(2, rateWindow)
 	getLimiter = newSlidingLimiter(100, rateWindow)
@@ -331,22 +337,101 @@ func TestG_rate_limit_per_ip(t *testing.T) {
 	}
 }
 
-// TestG_no_ban_neutral_200 — with no active ban the handler still serves a
-// neutral 200 (no 404/redirect oracle) and records the appeal with an empty
-// scenario.
+// TestG_no_ban_neutral_200 — the GET form renders the full appeal form with a
+// neutral 200 even when the client IP is not banned: serveForm does NO ban
+// lookup, so the page is never an oracle for ban status. (The POST side — a
+// not-banned submission must NOT persist — is owned by
+// TestG_post_rejects_silently_when_not_banned so the two mechanisms stay
+// one-test-each, #404.)
 func TestG_no_ban_neutral_200(t *testing.T) {
-	h, store := setupHandler(t, stubResolver{found: false})
-	if doGET(t, h).Code != http.StatusOK {
-		t.Errorf("GET with no ban should be a neutral 200")
-	}
-	token, answer := solve(t, h, store)
-	rec := doPOST(t, h, url.Values{"challenge": {token}, "answer": {answer}, "message": {"hi"}})
+	h, _ := setupHandler(t, stubResolver{found: false})
+	rec := doGET(t, h)
 	if rec.Code != http.StatusOK {
-		t.Errorf("POST with no ban status = %d; want neutral 200", rec.Code)
+		t.Fatalf("GET with no ban should be a neutral 200; got %d", rec.Code)
 	}
-	appeals, _ := store.List(context.Background(), ListFilter{})
-	if len(appeals) != 1 || appeals[0].Scenario != "" {
-		t.Errorf("want 1 appeal with empty scenario; got %+v", appeals)
+	body := rec.Body.String()
+	if !strings.Contains(body, `name="challenge"`) || !strings.Contains(body, "Submit appeal") {
+		t.Errorf("GET with no ban must render the full form (no degraded/oracle page); body:\n%s", body)
+	}
+}
+
+// TestG_post_rejects_silently_when_not_banned — a VALID submission (CAPTCHA
+// solved) from an IP the resolver AUTHORITATIVELY reports as not banned
+// (banned=false, err=nil) is answered with the same neutral 200 as a real
+// success but NOTHING is persisted. This is the #404 fix: no more empty-
+// scenario appeals polluting the admin history from non-banned IPs.
+func TestG_post_rejects_silently_when_not_banned(t *testing.T) {
+	h, store := setupHandler(t, stubResolver{found: false})
+	token, answer := solve(t, h, store)
+	rec := doPOST(t, h, url.Values{"challenge": {token}, "answer": {answer}, "message": {"let me in"}})
+	if rec.Code != http.StatusOK {
+		t.Errorf("not-banned POST status = %d; want neutral 200", rec.Code)
+	}
+	if n := countAppeals(t, store); n != 0 {
+		t.Errorf("not-banned POST persisted %d appeal(s); want 0 (#404)", n)
+	}
+}
+
+// TestG_not_banned_response_is_indistinguishable — the response to a rejected
+// (not-banned) submission must be byte-for-byte and header-for-header
+// identical to a real banned success, or the handler leaks ban status as an
+// oracle (status, body length, Content-Type, cache headers, Set-Cookie). THE
+// critical anti-oracle guard: a 2-byte Content-Length difference or a missing
+// cookie is enough to make the whole #404 fix pointless as a privacy measure.
+func TestG_not_banned_response_is_indistinguishable(t *testing.T) {
+	hb, sb := setupHandler(t, stubResolver{scenario: "arenet/http-probing", found: true})
+	tb, ab := solve(t, hb, sb)
+	banned := doPOST(t, hb, url.Values{"challenge": {tb}, "answer": {ab}, "message": {"x"}})
+
+	hn, sn := setupHandler(t, stubResolver{found: false})
+	tn, an := solve(t, hn, sn)
+	notBanned := doPOST(t, hn, url.Values{"challenge": {tn}, "answer": {an}, "message": {"x"}})
+
+	if banned.Code != notBanned.Code {
+		t.Errorf("status oracle: banned=%d not-banned=%d", banned.Code, notBanned.Code)
+	}
+	if b, n := banned.Body.String(), notBanned.Body.String(); b != n {
+		t.Errorf("body oracle: banned and not-banned bodies differ\nbanned:\n%s\nnot-banned:\n%s", b, n)
+	}
+	if bh, nh := banned.Result().Header, notBanned.Result().Header; !reflect.DeepEqual(bh, nh) {
+		t.Errorf("header oracle: headers differ\nbanned=%v\nnot-banned=%v", bh, nh)
+	}
+}
+
+// TestG_persists_when_lookup_errors — fail-OPEN: when the ban lookup itself
+// fails (degraded metrics DB), the handler must still persist the appeal with
+// an empty scenario, NOT treat the IP as not-banned. Otherwise a transient DB
+// error would silently swallow a genuinely-banned user's appeal behind a fake
+// "received" page — an indirect DoS on the appeal channel.
+func TestG_persists_when_lookup_errors(t *testing.T) {
+	h, store := setupHandler(t, stubResolver{err: errors.New("db closed")})
+	token, answer := solve(t, h, store)
+	rec := doPOST(t, h, url.Values{"challenge": {token}, "answer": {answer}, "message": {"x"}})
+	if rec.Code != http.StatusOK {
+		t.Errorf("lookup-error POST status = %d; want fail-open 200", rec.Code)
+	}
+	got, _ := store.List(context.Background(), ListFilter{})
+	if len(got) != 1 {
+		t.Fatalf("lookup-error persisted %d appeal(s); want 1 (fail-open)", len(got))
+	}
+	if got[0].Scenario != "" {
+		t.Errorf("fail-open scenario = %q; want empty", got[0].Scenario)
+	}
+}
+
+// TestG_nil_resolver_still_persists — with NO resolver installed (degraded
+// wiring / early boot) the handler cannot determine ban status, so it fails
+// open and persists, exactly as before #404. Guards against accidentally
+// treating "no resolver" as "not banned".
+func TestG_nil_resolver_still_persists(t *testing.T) {
+	h, store := setupHandler(t, nil)
+	token, answer := solve(t, h, store)
+	rec := doPOST(t, h, url.Values{"challenge": {token}, "answer": {answer}, "message": {"x"}})
+	if rec.Code != http.StatusOK {
+		t.Errorf("nil-resolver POST status = %d; want 200", rec.Code)
+	}
+	if n := countAppeals(t, store); n != 1 {
+		t.Errorf("nil-resolver persisted %d; want 1 (unchanged fail-open)", n)
 	}
 }
 
