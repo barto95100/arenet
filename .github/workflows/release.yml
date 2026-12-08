@@ -57,9 +57,31 @@ env:
   IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/arenet
 
 jobs:
+  # Release gate (#407): refuse to build or publish anything unless the CI
+  # workflow for the tagged commit concluded `success`. release.yml runs no
+  # tests of its own, so without this a `v*` tag on a red main ships anyway
+  # (the v2.88.0 lesson). The job always runs so downstream `needs: [preflight]`
+  # never skip-propagates on a workflow_dispatch dry-run — the script itself
+  # no-ops when GITHUB_EVENT_NAME is not a push.
+  preflight:
+    name: Require green main CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Require the tagged commit's CI to be green
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/require-main-green.sh "${{ github.sha }}"
+
   build:
     name: Build (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
+    needs: [preflight]
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -260,6 +282,7 @@ jobs:
   build-binaries:
     name: Build native binaries
     runs-on: ubuntu-24.04
+    needs: [preflight]
     timeout-minutes: 15
     if: github.event_name == 'push'
     strategy:
