@@ -233,6 +233,14 @@ func NewRouter(h *Handler, dev bool, ipExtractor *auth.IPExtractor, ws *WSTopolo
 			// initial load doesn't require admin scope; the
 			// PUT (write) sits in the admin-only sub-group below.
 			r.Get("/settings/maintenance-page", h.getMaintenancePage)
+			// #403 P2 — ban-appeal custom form template read + preview.
+			// Viewer-accessible so the /settings editor can load the
+			// current template and render a server-side preview (which
+			// writes nothing — same parity-sanitize path as the live
+			// form). The PUT (write) sits in the admin-only sub-group
+			// below, same split as maintenance-page / error-templates.
+			r.Get("/security/ban-appeals/template", h.getBanAppealTemplate)
+			r.Post("/security/ban-appeals/template/preview", h.previewBanAppealTemplate)
 			// External certificates read-side (v2.19.0). Viewer-
 			// accessible so the RouteForm cert dropdown can list
 			// uploaded certs without admin scope; KeyPEM is
@@ -452,6 +460,13 @@ func NewRouter(h *Handler, dev bool, ipExtractor *auth.IPExtractor, ws *WSTopolo
 				// only). GET is mounted in the viewer-accessible
 				// section above, same split as error-templates.
 				r.Put("/settings/maintenance-page", h.putMaintenancePage)
+				// #403 P2 — ban-appeal custom form template write (admin-
+				// only). GET + preview are in the viewer section above,
+				// same split as maintenance-page. PUT validates the
+				// template (required placeholders, then size caps) before
+				// persisting and emits an audit row carrying size metadata
+				// only (never the template content).
+				r.Put("/security/ban-appeals/template", h.putBanAppealTemplate)
 				// External certificates write-side (admin-only,
 				// v2.19.0). GETs are in the viewer section above,
 				// same split as maintenance-page / error-templates.

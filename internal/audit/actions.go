@@ -276,6 +276,12 @@ const (
 	// link, actor "ban-appeal-signed-link"; or the P3c admin UI). On approve
 	// the enforcement decisions for the IP are expired via LAPI.
 	ActionBanAppealResolved = "ban_appeal_resolved"
+	// #403 P2 — the operator-supplied ban-appeal form template was
+	// updated (PUT /security/ban-appeals/template). AfterJSON carries
+	// SIZE METADATA ONLY (formHtmlBytes, successMessageChars, isReset) —
+	// never the template HTML or success message, which may be operator-
+	// private and must not leak into the audit bucket.
+	ActionBanAppealTemplateUpdated = "ban_appeal_template_updated"
 	// Step CS.3 follow-up — operator-pressed "Reset Security
 	// Automation" button on the Settings UI. DELETE wipes
 	// the persisted watcher credentials AND clears the
@@ -386,6 +392,7 @@ var allActions = []string{
 	ActionCrowdSecDecisionCreate,
 	ActionCrowdSecDecisionDelete,
 	ActionBanAppealResolved,
+	ActionBanAppealTemplateUpdated,
 	ActionAutomationReset,
 	ActionMaxMindConfigUpdated,
 	ActionMaxMindConfigDeleted,

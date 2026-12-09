@@ -41,6 +41,12 @@ type SnapshotExtras struct {
 	ManagedDomains  []storage.ManagedDomain        `json:"managed_domains"`
 	ErrorTemplates  []storage.ErrorPageTemplate    `json:"error_templates"`
 	MaintenancePage *storage.MaintenancePageConfig `json:"maintenance_page,omitempty"`
+	// BanAppealTemplate (#403 P2) is the operator-supplied public
+	// ban-appeal form template. No secret: HTML + a success message.
+	// omitempty keeps a pre-v2.89.0 backup (no section) byte-compatible,
+	// and a restore of such a backup leaves the template cleanly empty
+	// (the built-in form is served).
+	BanAppealTemplate *storage.BanAppealTemplateConfig `json:"ban_appeal_template,omitempty"`
 	// AlertChannels' config secrets (SMTP password, webhook URL and
 	// header values) are redacted in a no-secrets export.
 	AlertChannels []storage.Channel   `json:"alert_channels"`
@@ -121,6 +127,12 @@ func exportExtras(ctx context.Context, store Storer) (*SnapshotExtras, error) {
 		return nil, fmt.Errorf("export: get maintenance page: %w", err)
 	}
 	ex.MaintenancePage = &mp
+
+	bat, err := store.GetBanAppealTemplateConfig(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("export: get ban-appeal template: %w", err)
+	}
+	ex.BanAppealTemplate = &bat
 
 	channels, err := store.ListAlertChannels(ctx)
 	if err != nil {
@@ -637,6 +649,7 @@ func extrasRestoreInput(ex *SnapshotExtras) (*storage.RestoreExtras, error) {
 		ErrorTemplates:     ex.ErrorTemplates,
 		TCPServices:        ex.TCPServices,
 		MaintenancePage:    ex.MaintenancePage,
+		BanAppealTemplate:  ex.BanAppealTemplate,
 		AlertChannels:      ex.AlertChannels,
 		AlertRules:         ex.AlertRules,
 		CrowdSecConfig:     ex.CrowdSecConfig,
