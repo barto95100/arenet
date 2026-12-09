@@ -35,7 +35,11 @@ func TestG_ban_appeal_template_round_trip(t *testing.T) {
 		t.Fatalf("fresh install not zero: %+v", got)
 	}
 
-	want := BanAppealTemplateConfig{FormHTML: "<form method=\"post\"></form>", SuccessMessage: "Thanks"}
+	want := BanAppealTemplateConfig{
+		FormHTML:       "<form method=\"post\"></form>",
+		ConfirmHTML:    "<html><body><h1>Merci</h1></body></html>",
+		SuccessMessage: "Thanks",
+	}
 	if err := s.PutBanAppealTemplateConfig(ctx, want); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
@@ -45,6 +49,23 @@ func TestG_ban_appeal_template_round_trip(t *testing.T) {
 	}
 	if got != want {
 		t.Fatalf("round-trip mismatch: got %+v want %+v", got, want)
+	}
+}
+
+// TestG_ban_appeal_confirm_html_cap — the confirmation template shares the
+// form-template size cap (#403 follow-up, D-C1).
+func TestG_ban_appeal_confirm_html_cap(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	tooBig := BanAppealTemplateConfig{ConfirmHTML: strings.Repeat("c", MaxBanAppealFormHTMLBytes+1)}
+	if err := s.PutBanAppealTemplateConfig(ctx, tooBig); err == nil || !strings.Contains(err.Error(), "confirmHtml") {
+		t.Fatalf("oversized confirmHtml not rejected: %v", err)
+	}
+
+	ok := BanAppealTemplateConfig{ConfirmHTML: strings.Repeat("c", MaxBanAppealFormHTMLBytes)}
+	if err := s.PutBanAppealTemplateConfig(ctx, ok); err != nil {
+		t.Fatalf("at-cap confirmHtml rejected: %v", err)
 	}
 }
 

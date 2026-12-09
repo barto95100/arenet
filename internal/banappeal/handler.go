@@ -240,7 +240,7 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 			// (same successMessage), so not-banned is not an oracle (#404).
 			slog.Info("ban-appeal: submission from non-banned IP ignored",
 				slog.String("client_ip", ip))
-			writeHTML(w, http.StatusOK, confirmPage(currentTemplate().SuccessMessage))
+			writeHTML(w, http.StatusOK, renderConfirm(currentTemplate(), r.Host, r.URL.Path))
 			return nil
 		default:
 			scenario = sc
@@ -257,7 +257,7 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 		return nil
 	}
 	slog.Info("ban-appeal: appeal submitted", slog.String("client_ip", ip), slog.String("scenario", scenario))
-	writeHTML(w, http.StatusOK, confirmPage(currentTemplate().SuccessMessage))
+	writeHTML(w, http.StatusOK, renderConfirm(currentTemplate(), r.Host, r.URL.Path))
 	return nil
 }
 

@@ -81,6 +81,9 @@ func ValidateTemplateHTML(formHTML string) error {
 type BanAppealTemplate struct {
 	// FormHTML is the operator form-page template. Empty → built-in form.
 	FormHTML string
+	// ConfirmHTML is the operator confirmation-page template. Empty → built-in
+	// confirmPage (#403 follow-up).
+	ConfirmHTML string
 	// SuccessMessage is the operator confirmation text (empty → built-in
 	// wording). Rendered HTML-escaped.
 	SuccessMessage string
@@ -140,6 +143,37 @@ func renderForm(tpl BanAppealTemplate, a, b int, token, note, host, path string)
 		PlaceholderSuccessMessage, html.EscapeString(tpl.SuccessMessage),
 	)
 	return sanitizeFormHTML(repl.Replace(tpl.FormHTML))
+}
+
+// renderConfirm renders the confirmation page shown after a successful
+// submission (#403 follow-up). Empty ConfirmHTML → the built-in
+// confirmPage(SuccessMessage) unchanged (byte-identical fallback, D-C2). A
+// custom template substitutes the three confirmation placeholders (each value
+// HTML-escaped) and is sanitized through the SAME banAppealSanitizer the form
+// uses — so what the operator previews is byte-for-byte what a visitor gets,
+// and a hostile template cannot smuggle a script onto the public surface.
+//
+// Allowed confirmation placeholders: success_message, request.host,
+// request.path. The CAPTCHA/action tokens are not meaningful here (the appeal
+// is already submitted) and are left as literal text if present.
+func renderConfirm(tpl BanAppealTemplate, host, path string) string {
+	if tpl.ConfirmHTML == "" {
+		return confirmPage(tpl.SuccessMessage)
+	}
+	repl := strings.NewReplacer(
+		PlaceholderSuccessMessage, html.EscapeString(tpl.SuccessMessage),
+		PlaceholderRequestHost, html.EscapeString(host),
+		PlaceholderRequestPath, html.EscapeString(path),
+	)
+	return sanitizeFormHTML(repl.Replace(tpl.ConfirmHTML))
+}
+
+// RenderConfirmPreview renders a candidate confirmation template through the
+// EXACT same pipeline the live POST handler uses (renderConfirm), with the
+// fixed sample host/path. An empty template previews the built-in confirmPage
+// with the configured SuccessMessage. Mirror of RenderPreview.
+func RenderConfirmPreview(tpl BanAppealTemplate) string {
+	return renderConfirm(tpl, previewRequestHost, previewRequestPath)
 }
 
 // Preview sample values (#403 P2). These are INVARIANTS: RenderPreview

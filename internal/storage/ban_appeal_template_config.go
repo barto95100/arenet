@@ -39,6 +39,12 @@ type BanAppealTemplateConfig struct {
 	// fallback. Resolved (placeholders substituted, incl. the per-request
 	// CAPTCHA) and sanitized at serve time by the banappeal handler.
 	FormHTML string `json:"formHtml,omitempty"`
+	// ConfirmHTML is the operator-authored confirmation-page template, shown
+	// after a successful submission (#403 follow-up). Empty → the built-in
+	// confirmPage() stands (byte-identical). Resolved (success_message /
+	// request.host / request.path substituted) and sanitized at serve time by
+	// the banappeal handler, same pipeline as FormHTML.
+	ConfirmHTML string `json:"confirmHtml,omitempty"`
 	// SuccessMessage is the operator confirmation text shown after a
 	// successful submission. Plain text, HTML-escaped at render time (never
 	// here). Empty → the built-in confirmation wording stands. Also the value
@@ -66,6 +72,9 @@ const (
 func (c BanAppealTemplateConfig) validate() error {
 	if len(c.FormHTML) > MaxBanAppealFormHTMLBytes {
 		return fmt.Errorf("ban-appeal template: formHtml exceeds %d bytes", MaxBanAppealFormHTMLBytes)
+	}
+	if len(c.ConfirmHTML) > MaxBanAppealFormHTMLBytes {
+		return fmt.Errorf("ban-appeal template: confirmHtml exceeds %d bytes", MaxBanAppealFormHTMLBytes)
 	}
 	if n := len([]rune(c.SuccessMessage)); n > MaxBanAppealSuccessMessageChars {
 		return fmt.Errorf("ban-appeal template: successMessage exceeds %d characters", MaxBanAppealSuccessMessageChars)

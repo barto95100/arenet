@@ -456,18 +456,20 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [formHtml, successMessage, isDefault]
+                required: [formHtml, confirmHtml, successMessage, isDefault]
                 properties:
                   formHtml: { type: string }
+                  confirmHtml: { type: string }
                   successMessage: { type: string }
                   isDefault: { type: boolean }
     put:
       summary: Update the ban-appeal form template (#403 P2)
       description: |
         Admin-only. Validates required placeholders + `method="post"` first,
-        then the size caps, before persisting. An empty (or whitespace-only)
-        `formHtml` resets to the built-in form. The audit row carries size
-        metadata only — never the template content.
+        then the size caps, before persisting. A full upsert of both templates:
+        an empty (or whitespace-only) `formHtml` resets to the built-in form,
+        and an empty `confirmHtml` resets to the built-in confirmation page.
+        The audit row carries size metadata only — never the template content.
       tags: [Security]
       x-arenet-role: admin
       requestBody:
@@ -476,9 +478,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [formHtml, successMessage]
+              required: [formHtml, confirmHtml, successMessage]
               properties:
                 formHtml: { type: string }
+                confirmHtml: { type: string }
                 successMessage: { type: string }
       responses:
         '200':
@@ -487,9 +490,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [formHtml, successMessage, isDefault]
+                required: [formHtml, confirmHtml, successMessage, isDefault]
                 properties:
                   formHtml: { type: string }
+                  confirmHtml: { type: string }
                   successMessage: { type: string }
                   isDefault: { type: boolean }
         '400':
@@ -501,8 +505,9 @@ paths:
       description: |
         Renders a candidate template through the exact same sanitize +
         placeholder pipeline the live form uses, with fixed sample CAPTCHA
-        values. Writes nothing. An empty `formHtml` previews the built-in form.
-        Viewer-accessible (read-only compute).
+        values. Writes nothing. `target` selects the page to render: `form`
+        (default) or `confirm`. An empty template previews the matching
+        built-in. Viewer-accessible (read-only compute).
       tags: [Security]
       x-arenet-role: viewer
       requestBody:
@@ -514,7 +519,12 @@ paths:
               required: [formHtml, successMessage]
               properties:
                 formHtml: { type: string }
+                confirmHtml: { type: string }
                 successMessage: { type: string }
+                target:
+                  type: string
+                  enum: [form, confirm]
+                  default: form
       responses:
         '200':
           description: The sanitized, placeholder-resolved HTML.

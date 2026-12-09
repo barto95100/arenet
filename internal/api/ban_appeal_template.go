@@ -54,6 +54,7 @@ import (
 // to send it rather than silently ignoring it.
 type banAppealTemplateRequest struct {
 	FormHTML       string `json:"formHtml"`
+	ConfirmHTML    string `json:"confirmHtml"`
 	SuccessMessage string `json:"successMessage"`
 }
 
@@ -62,15 +63,20 @@ type banAppealTemplateRequest struct {
 // persisted, so a stored flag can never drift from the real buffer.
 type banAppealTemplateResponse struct {
 	FormHTML       string `json:"formHtml"`
+	ConfirmHTML    string `json:"confirmHtml"`
 	SuccessMessage string `json:"successMessage"`
 	IsDefault      bool   `json:"isDefault"`
 }
 
 // banAppealTemplatePreviewRequest is the POST preview body (a candidate
-// template, not necessarily valid or persisted).
+// template, not necessarily valid or persisted). Target selects which page to
+// render: "form" (default, back-compat) or "confirm" — one endpoint, two
+// renders, so the two previews can never diverge in sanitize path.
 type banAppealTemplatePreviewRequest struct {
 	FormHTML       string `json:"formHtml"`
+	ConfirmHTML    string `json:"confirmHtml"`
 	SuccessMessage string `json:"successMessage"`
+	Target         string `json:"target"`
 }
 
 // banAppealTemplatePreviewResponse carries the sanitized, placeholder-
@@ -88,6 +94,7 @@ func (h *Handler) getBanAppealTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, banAppealTemplateResponse{
 		FormHTML:       cfg.FormHTML,
+		ConfirmHTML:    cfg.ConfirmHTML,
 		SuccessMessage: cfg.SuccessMessage,
 		IsDefault:      cfg.FormHTML == "",
 	})
@@ -107,10 +114,13 @@ func (h *Handler) putBanAppealTemplate(w http.ResponseWriter, r *http.Request) {
 	// ValidateTemplateHTML with a confusing "missing captcha_token"
 	// error. Mirrors maintenance-page, which trims its Message.
 	formHTML := strings.TrimSpace(req.FormHTML)
+	confirmHTML := strings.TrimSpace(req.ConfirmHTML)
 	successMessage := strings.TrimSpace(req.SuccessMessage)
 
 	// Validation order (strict, fail-fast): semantic BEFORE caps.
-	// ValidateTemplateHTML("") returns nil (a reset is legal).
+	// ValidateTemplateHTML("") returns nil (a reset is legal). The
+	// confirmation template has no required placeholders, so only the form
+	// template is semantically validated here.
 	if err := banappeal.ValidateTemplateHTML(formHTML); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -121,6 +131,10 @@ func (h *Handler) putBanAppealTemplate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "formHtml exceeds the maximum size")
 		return
 	}
+	if len(confirmHTML) > storage.MaxBanAppealFormHTMLBytes {
+		writeError(w, http.StatusBadRequest, "confirmHtml exceeds the maximum size")
+		return
+	}
 	if utf8.RuneCountInString(successMessage) > storage.MaxBanAppealSuccessMessageChars {
 		writeError(w, http.StatusBadRequest, "successMessage exceeds the maximum length")
 		return
@@ -128,6 +142,7 @@ func (h *Handler) putBanAppealTemplate(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.store.PutBanAppealTemplateConfig(r.Context(), storage.BanAppealTemplateConfig{
 		FormHTML:       formHTML,
+		ConfirmHTML:    confirmHTML,
 		SuccessMessage: successMessage,
 	}); err != nil {
 		h.logger.Error("put ban_appeal_template config", "err", err)
@@ -139,12 +154,14 @@ func (h *Handler) putBanAppealTemplate(w http.ResponseWriter, r *http.Request) {
 	// may be operator-private and must never leak into the audit bucket.
 	meta := struct {
 		FormHTMLBytes       int  `json:"formHtmlBytes"`
+		ConfirmHTMLBytes    int  `json:"confirmHtmlBytes"`
 		SuccessMessageChars int  `json:"successMessageChars"`
 		IsReset             bool `json:"isReset"`
 	}{
 		FormHTMLBytes:       len(formHTML),
+		ConfirmHTMLBytes:    len(confirmHTML),
 		SuccessMessageChars: utf8.RuneCountInString(successMessage),
-		IsReset:             formHTML == "",
+		IsReset:             formHTML == "" && confirmHTML == "",
 	}
 	afterJSON, _ := json.Marshal(meta)
 	h.appendAudit(r, audit.Event{
@@ -156,6 +173,7 @@ func (h *Handler) putBanAppealTemplate(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, banAppealTemplateResponse{
 		FormHTML:       formHTML,
+		ConfirmHTML:    confirmHTML,
 		SuccessMessage: successMessage,
 		IsDefault:      formHTML == "",
 	})
@@ -171,13 +189,20 @@ func (h *Handler) previewBanAppealTemplate(w http.ResponseWriter, r *http.Reques
 	}
 	// Preview renders a candidate verbatim (no validation): the operator
 	// is iterating and must see the real result even of an incomplete
-	// template. An empty/whitespace-only formHtml previews the built-in.
-	// RenderPreview wraps the unmodified live renderForm → one sanitize
-	// path, editor and visitor can never diverge. It never touches the
-	// store.
-	html := banappeal.RenderPreview(banappeal.BanAppealTemplate{
+	// template. An empty/whitespace-only template previews the built-in.
+	// RenderPreview / RenderConfirmPreview wrap the unmodified live
+	// renderForm / renderConfirm → one sanitize path per target, editor and
+	// visitor can never diverge. Neither touches the store.
+	tpl := banappeal.BanAppealTemplate{
 		FormHTML:       strings.TrimSpace(req.FormHTML),
+		ConfirmHTML:    strings.TrimSpace(req.ConfirmHTML),
 		SuccessMessage: strings.TrimSpace(req.SuccessMessage),
-	})
+	}
+	var html string
+	if req.Target == "confirm" {
+		html = banappeal.RenderConfirmPreview(tpl)
+	} else {
+		html = banappeal.RenderPreview(tpl)
+	}
 	writeJSON(w, http.StatusOK, banAppealTemplatePreviewResponse{HTML: html})
 }
