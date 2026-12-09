@@ -12,6 +12,8 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+## [2.90.0] - 2026-12-09
+
 ### Added
 
 - **Ban-appeal customizable confirmation page (#403 follow-up)** — operators can
@@ -388,7 +390,8 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
   collapsed rows before the counted table)
   ([#352](https://github.com/barto95100/arenet/pull/352)).
 
-[Unreleased]: https://github.com/barto95100/arenet/compare/v2.89.0...HEAD
+[Unreleased]: https://github.com/barto95100/arenet/compare/v2.90.0...HEAD
+[2.90.0]: https://github.com/barto95100/arenet/compare/v2.89.0...v2.90.0
 [2.89.0]: https://github.com/barto95100/arenet/compare/v2.88.1...v2.89.0
 [2.88.1]: https://github.com/barto95100/arenet/compare/v2.88.0...v2.88.1
 [2.88.0]: https://github.com/barto95100/arenet/compare/v2.87.4...v2.88.0
