@@ -373,7 +373,14 @@
 						minHeight={360}
 					/>
 				</div>
-				<div class="flex flex-col gap-2">
+				<!-- #403 follow-up — pin the preview column so it stays on screen
+				     while the operator scrolls a long CodeMirror buffer, and
+				     bound the iframe to one viewport (content scrolls inside it),
+				     mirroring settings/error-pages .preview-pane/.preview-frame.
+				     Sticky resolves against window scroll: no ancestor (.app-main
+				     is position:relative only, no overflow/transform/contain) is a
+				     scroll container. Gated to lg: where the grid is two columns. -->
+				<div class="preview-pane flex flex-col gap-2 lg:sticky lg:top-[calc(var(--tb-height)+16px)] lg:self-start">
 					<div class="text-sm font-medium text-primary">
 						{tl('banAppeals.template.previewLabel')}
 					</div>
@@ -389,8 +396,7 @@
 							title={tl('banAppeals.template.previewLabel')}
 							sandbox=""
 							srcdoc={previewHtml}
-							class="preview-frame w-full rounded-md border border-border-default bg-white"
-							style="min-height: 360px"
+							class="preview-frame w-full min-h-[360px] rounded-md border border-border-default bg-white lg:h-[calc(100vh-var(--tb-height)-96px)]"
 						></iframe>
 					{/if}
 				</div>
