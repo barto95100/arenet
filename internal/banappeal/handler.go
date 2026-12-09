@@ -124,7 +124,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, _ caddyhttp.
 
 	switch r.Method {
 	case http.MethodGet:
-		return h.serveForm(w, ip, store)
+		return h.serveForm(w, r, ip, store)
 	case http.MethodPost:
 		return h.serveSubmit(w, r, ip, store)
 	default:
@@ -137,7 +137,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, _ caddyhttp.
 // serveForm renders the generic appeal form with a fresh signed CAPTCHA
 // challenge. It performs NO ban lookup — the form is identical whether or
 // not the IP is banned, so the page is not an oracle for ban status.
-func (h *Handler) serveForm(w http.ResponseWriter, ip string, store *Store) error {
+func (h *Handler) serveForm(w http.ResponseWriter, r *http.Request, ip string, store *Store) error {
 	if !getLimiter.allow(ip) {
 		slog.Warn("ban-appeal: rate limit triggered", slog.String("client_ip", ip), slog.String("phase", "get"))
 		writeNeutral(w, http.StatusTooManyRequests, "Too many requests. Please wait a few minutes and try again.")
@@ -159,7 +159,7 @@ func (h *Handler) serveForm(w http.ResponseWriter, ip string, store *Store) erro
 		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
 		return nil
 	}
-	writeHTML(w, http.StatusOK, formPage(a, b, token, ""))
+	writeHTML(w, http.StatusOK, renderForm(currentTemplate(), a, b, token, "", r.Host, r.URL.Path))
 	return nil
 }
 
@@ -189,17 +189,17 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 	token := r.PostForm.Get("challenge")
 	claims, ok := store.Verify(token)
 	if !ok {
-		h.rejectForm(w, store, ip, "captcha_token", "The verification expired or was invalid. Please try again.")
+		h.rejectForm(w, r, store, ip, "captcha_token", "The verification expired or was invalid. Please try again.")
 		return nil
 	}
 	want, err := captchaExpected(claims)
 	if err != nil {
-		h.rejectForm(w, store, ip, "captcha_claims", "The verification was invalid. Please try again.")
+		h.rejectForm(w, r, store, ip, "captcha_claims", "The verification was invalid. Please try again.")
 		return nil
 	}
 	got, err := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("answer")))
 	if err != nil || got != want {
-		h.rejectForm(w, store, ip, "captcha_answer", "The verification answer was incorrect. Please try again.")
+		h.rejectForm(w, r, store, ip, "captcha_answer", "The verification answer was incorrect. Please try again.")
 		return nil
 	}
 
@@ -236,9 +236,11 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 				slog.String("client_ip", ip), slog.String("err", err.Error()))
 		case !banned:
 			// Authoritatively not banned: drop silently, same neutral success.
+			// MUST be byte-identical to the real-persist confirmation below
+			// (same successMessage), so not-banned is not an oracle (#404).
 			slog.Info("ban-appeal: submission from non-banned IP ignored",
 				slog.String("client_ip", ip))
-			writeHTML(w, http.StatusOK, confirmPage())
+			writeHTML(w, http.StatusOK, confirmPage(currentTemplate().SuccessMessage))
 			return nil
 		default:
 			scenario = sc
@@ -255,7 +257,7 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 		return nil
 	}
 	slog.Info("ban-appeal: appeal submitted", slog.String("client_ip", ip), slog.String("scenario", scenario))
-	writeHTML(w, http.StatusOK, confirmPage())
+	writeHTML(w, http.StatusOK, confirmPage(currentTemplate().SuccessMessage))
 	return nil
 }
 
@@ -263,7 +265,7 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 // so a failed CAPTCHA can be retried. Status 200 keeps the page
 // non-oracular (no distinct status to probe for a CAPTCHA miss). It logs the
 // reason at INFO for operator visibility (expected user error, not abuse).
-func (h *Handler) rejectForm(w http.ResponseWriter, store *Store, ip, reason, note string) {
+func (h *Handler) rejectForm(w http.ResponseWriter, r *http.Request, store *Store, ip, reason, note string) {
 	slog.Info("ban-appeal: submission rejected", slog.String("client_ip", ip), slog.String("reason", reason))
 	a, err1 := randDigit()
 	b, err2 := randDigit()
@@ -277,7 +279,7 @@ func (h *Handler) rejectForm(w http.ResponseWriter, store *Store, ip, reason, no
 		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
 		return
 	}
-	writeHTML(w, http.StatusOK, formPage(a, b, token, note))
+	writeHTML(w, http.StatusOK, renderForm(currentTemplate(), a, b, token, note, r.Host, r.URL.Path))
 }
 
 // captchaExpected returns a+b from verified claims.
@@ -443,10 +445,19 @@ func formPage(a, b int, token, note string) string {
 		noteHTML, html.EscapeString(MountPath), maxMessageChars, a, b, html.EscapeString(token)))
 }
 
-func confirmPage() string {
+// confirmPage renders the post-submission confirmation. An empty
+// successMessage reproduces the built-in wording byte-identically; a non-empty
+// one is HTML-escaped and shown in its place. The same confirmPage output is
+// returned for a real persist AND a #404 not-banned drop, so the two stay
+// indistinguishable.
+func confirmPage(successMessage string) string {
+	msg := "Your appeal has been recorded and will be reviewed. You may close this page."
+	if successMessage != "" {
+		msg = html.EscapeString(successMessage)
+	}
 	return pageShell("Appeal received", `
     <h1>Appeal received</h1>
-    <p>Your appeal has been recorded and will be reviewed. You may close this page.</p>`)
+    <p>`+msg+`</p>`)
 }
 
 func neutralPage(msg string) string {
