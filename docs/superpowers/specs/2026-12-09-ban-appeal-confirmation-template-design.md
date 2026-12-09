@@ -40,7 +40,7 @@ exact response headers — see Decisions).
 | D-C8 | Audit meta gains `confirmHtmlBytes int`. Still **size-metadata only**, never bodies. | Operator-private content must not leak (existing invariant). |
 | D-C9 | Frontend: factor `TemplateEditorPane.svelte` (editor + sandboxed server preview + variables chips + save/reset modal + 300ms debounce + `$effect`), parameterized by value binding, placeholder set, preview fn, **pluggable validation** (form has required-placeholders+method=post; confirm has none), i18n prefix. Two instances: "Form" / "Confirmation page". | DRY; both panes carry the #417 sticky preview fix. |
 | D-C10 | Two panes, **one PUT**: the save button persists both `formHtml` and `confirmHtml`; each pane rebinds from the PUT response. A confirmation reset (`confirmHtml=""`) must never alter `formHtml`, and vice-versa. | Adjustment #2; dedicated non-regression guard. |
-| D-C11 | **No inline SVG** in operator templates (empirically stripped). Modern CSS effects (`backdrop-filter`, `@keyframes`, `animation`, `transform`) survive **only inside a `<style>` block**, not inline `style=""`. Embedded example uses a **pure-CSS** checkmark. | Empirical sanitizer probe 2026-12-09 (adjustment #1). |
+| D-C11 | **No inline SVG** in operator templates (empirically stripped). Modern CSS effects (`backdrop-filter`, `@keyframes`, `animation`, `transform`) survive **only inside a `<style>` block**, not inline `style=""`. **No example HTML is bundled** — the operator authors the page entirely in the GUI (empty editor + placeholder + hint); the hint carries the SVG/`<style>` guidance. | Empirical sanitizer probe 2026-12-09 (adjustment #1); operator decision 2026-12-09 — nothing baked in at compile time. |
 
 ## Empirical sanitizer findings (adjustment #1, probe 2026-12-09)
 
@@ -51,9 +51,12 @@ elements):
 - `<style>` block with `@keyframes` + `backdrop-filter` → **survives verbatim** (bluemonday does not CSS-sanitize `<style>` content).
 - inline `style="backdrop-filter:…"` / `transform` / `animation` → **attribute dropped** (`AllowStyling` CSS sanitizer rejects these properties inline).
 
-→ Example template must be pure-CSS (no `<svg>`), effects in a `<style>` block.
-A guard renders the shipped example through `RenderConfirmPreview` and asserts it
-is not degraded (the example's structural markers survive).
+→ No example template is shipped (operator decision 2026-12-09: the page is
+authored in the GUI, nothing baked in at compile time). The sanitizer contract
+is guarded generically — `TestG_confirm_svg_stripped_style_effects_survive`
+asserts inline `<svg>` is stripped while `<style>` `@keyframes`/`backdrop-filter`
+survive — and the editor hint tells operators to keep effects in a `<style>`
+block and avoid inline SVG.
 
 ## Separate ticket (distinct commit) — form `name=` validation
 
