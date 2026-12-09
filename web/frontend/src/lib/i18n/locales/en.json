@@ -1534,6 +1534,8 @@
 			"labelBodyTemplate": "Body template",
 			"templatesPlaceholdersAvailable": "Available placeholders:",
 			"templatesWafBreakdownHint": "For this source, the alert also carries the spike breakdown (top IPs, CRS rules, paths), e.g.:",
+			"templatesBanAppealHint": "For this source, the alert also carries the appeal detail and the signed resolve links:",
+			"templatesBanAppealPublicUrlNote": "Note: approve_url, reject_url and history_url render an empty string until ARENET_PUBLIC_URL is set — wrap them in a conditional, as in the example above, so the template stays safe when the public URL is unset.",
 			"testResultLine": "Test result: {line}",
 			"btnTest": "Test rule",
 			"btnCancel": "Cancel",

@@ -128,6 +128,37 @@ describe('RuleModal', () => {
 		expect(screen.queryByLabelText(/Host/i)).toBeNull();
 	});
 
+	it('shows ban_appeal Context placeholders only when source = ban_appeal (#408)', async () => {
+		const Modal = (await import('./RuleModal.svelte')).default;
+		render(Modal, {
+			props: { open: true, rule: null, onClose: () => {}, onSaved: () => {} }
+		});
+
+		// Default source is waf_event_rate → the ban_appeal hint must be absent.
+		expect(document.body.textContent).not.toContain('.Context.approve_url');
+
+		const sourceSelect = screen.getByLabelText(/^Source$/i) as HTMLSelectElement;
+		await fireEvent.change(sourceSelect, { target: { value: 'ban_appeal' } });
+
+		await waitFor(() => {
+			const text = document.body.textContent ?? '';
+			// The source-aware block lists the ban_appeal Context placeholders…
+			expect(text).toContain('.Context.approve_url');
+			expect(text).toContain('.Context.scenario');
+			expect(text).toContain('.Context.history_url');
+			// …and the copy-paste example is defensive: it guards the URL with
+			// {{if .Context.approve_url}} so an operator who copies it literally
+			// is protected when ARENET_PUBLIC_URL is unset (#405 behaviour).
+			expect(text).toContain('{{if .Context.approve_url}}');
+		});
+
+		// Switching away hides it again (no leaked oracle for other sources).
+		await fireEvent.change(sourceSelect, { target: { value: 'waf_event_rate' } });
+		await waitFor(() => {
+			expect(document.body.textContent).not.toContain('.Context.approve_url');
+		});
+	});
+
 	it('swaps to cert_expiry sub-form when source = cert_expiry', async () => {
 		const Modal = (await import('./RuleModal.svelte')).default;
 		render(Modal, {

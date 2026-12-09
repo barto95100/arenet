@@ -1534,6 +1534,8 @@
 			"labelBodyTemplate": "Template du corps",
 			"templatesPlaceholdersAvailable": "Placeholders disponibles :",
 			"templatesWafBreakdownHint": "Pour cette source, l'alerte fournit aussi le détail du pic (top IP, règles CRS, chemins), p. ex. :",
+			"templatesBanAppealHint": "Pour cette source, l'alerte fournit aussi le détail de l'appel et les liens de résolution signés :",
+			"templatesBanAppealPublicUrlNote": "Note : approve_url, reject_url et history_url rendent une chaîne vide tant que ARENET_PUBLIC_URL n'est pas configuré — encadrez-les dans une condition, comme dans l'exemple ci-dessus, pour que le template reste sûr sans URL publique.",
 			"testResultLine": "Résultat du test : {line}",
 			"btnTest": "Tester la règle",
 			"btnCancel": "Annuler",

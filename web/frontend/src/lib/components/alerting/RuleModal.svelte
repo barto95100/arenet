@@ -985,6 +985,29 @@
 						— <code>topIPs</code>, <code>topRules</code>, <code>topPaths</code>.
 					</p>
 				{/if}
+				{#if source === 'ban_appeal'}
+					<p class="text-xs text-secondary">
+						{language.current && t('alerting.ruleModal.templatesBanAppealHint')}
+						<code>{`{{.Context.client_ip}}`}</code>,
+						<code>{`{{.Context.scenario}}`}</code>,
+						<code>{`{{.Context.appeal_uuid}}`}</code>,
+						<code>{`{{.Context.approve_url}}`}</code>,
+						<code>{`{{.Context.reject_url}}`}</code>,
+						<code>{`{{.Context.history_url}}`}</code>,
+						<code>{`{{range .Context.pending}}…{{end}}`}</code>.
+					</p>
+					<pre
+						class="text-xs bg-surface border border-border-default rounded-md p-2 overflow-x-auto text-primary font-mono whitespace-pre-wrap"
+					><code
+							>{`{{if .Context.approve_url}}
+Approve: {{.Context.approve_url}}
+Reject:  {{.Context.reject_url}}
+{{end}}{{if .Context.history_url}}All appeals: {{.Context.history_url}}{{end}}`}</code
+						></pre>
+					<p class="text-xs text-secondary">
+						{language.current && t('alerting.ruleModal.templatesBanAppealPublicUrlNote')}
+					</p>
+				{/if}
 			</div>
 		</details>
 
