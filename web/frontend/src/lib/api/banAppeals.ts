@@ -75,6 +75,9 @@ export async function rotateBanAppealKey(): Promise<{ ok: boolean; pendingInvali
  */
 export interface BanAppealTemplateConfig {
 	formHtml: string;
+	/** The confirmation-page template shown after a successful submission.
+	 * Empty → the built-in confirmPage (#403 follow-up). */
+	confirmHtml: string;
 	successMessage: string;
 	isDefault: boolean;
 }
@@ -114,6 +117,19 @@ export const BAN_APPEAL_PLACEHOLDERS: PlaceholderDef[] = [
 	{ token: '{arenet.request.path}', label: 'Requested path (HTML-safe)', example: '/' }
 ];
 
+/**
+ * The placeholders offered for the CONFIRMATION-page template (#403
+ * follow-up). Only these resolve at post-submission render time — the
+ * CAPTCHA/action tokens are meaningless there. None is required (an empty
+ * confirmation template falls back to the built-in page). Mirror of the Go
+ * renderConfirm substitution set (internal/banappeal/template.go).
+ */
+export const BAN_APPEAL_CONFIRM_PLACEHOLDERS: PlaceholderDef[] = [
+	{ token: '{arenet.ban-appeal.success_message}', label: 'Operator success message (HTML-safe)', example: '' },
+	{ token: '{arenet.request.host}', label: 'Requested host (HTML-safe)', example: 'example.com' },
+	{ token: '{arenet.request.path}', label: 'Requested path (HTML-safe)', example: '/' }
+];
+
 /** GET the current custom template. */
 export async function getBanAppealTemplate(): Promise<BanAppealTemplateConfig> {
 	return request<BanAppealTemplateConfig>('GET', '/security/ban-appeals/template');
@@ -126,17 +142,19 @@ export async function getBanAppealTemplate(): Promise<BanAppealTemplateConfig> {
  */
 export async function putBanAppealTemplate(
 	formHtml: string,
+	confirmHtml: string,
 	successMessage: string
 ): Promise<BanAppealTemplateConfig> {
 	return request<BanAppealTemplateConfig>('PUT', '/security/ban-appeals/template', {
 		formHtml,
+		confirmHtml,
 		successMessage
 	});
 }
 
 /**
- * POST a candidate for server-side rendering (sanitize parity, non-
- * bypassable). Returns the HTML a visitor would receive, with sample
+ * POST a candidate FORM template for server-side rendering (sanitize parity,
+ * non-bypassable). Returns the HTML a visitor would receive, with sample
  * CAPTCHA values. Permissive: no validation, no persistence (Save is the
  * strict gate). Empty body previews the built-in form.
  */
@@ -147,7 +165,24 @@ export async function previewBanAppealTemplate(
 	const res = await request<{ html: string }>(
 		'POST',
 		'/security/ban-appeals/template/preview',
-		{ formHtml, successMessage }
+		{ formHtml, successMessage, target: 'form' }
+	);
+	return res.html;
+}
+
+/**
+ * POST a candidate CONFIRMATION template for server-side rendering (same
+ * sanitize path as the live confirmation page). Empty body previews the
+ * built-in confirmPage with the given success message (#403 follow-up).
+ */
+export async function previewBanAppealConfirm(
+	confirmHtml: string,
+	successMessage: string
+): Promise<string> {
+	const res = await request<{ html: string }>(
+		'POST',
+		'/security/ban-appeals/template/preview',
+		{ confirmHtml, successMessage, target: 'confirm' }
 	);
 	return res.html;
 }

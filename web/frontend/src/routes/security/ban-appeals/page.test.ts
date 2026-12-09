@@ -23,7 +23,8 @@ const { api, toastMock } = vi.hoisted(() => ({
 		rotateBanAppealKey: vi.fn(),
 		getBanAppealTemplate: vi.fn(),
 		putBanAppealTemplate: vi.fn(),
-		previewBanAppealTemplate: vi.fn()
+		previewBanAppealTemplate: vi.fn(),
+		previewBanAppealConfirm: vi.fn()
 	},
 	toastMock: { pushToast: vi.fn() }
 }));
@@ -52,8 +53,9 @@ beforeEach(() => {
 	toastMock.pushToast.mockReset();
 	api.listBanAppeals.mockResolvedValue([]);
 	api.previewBanAppealTemplate.mockResolvedValue('<h1>preview</h1>');
-	api.getBanAppealTemplate.mockResolvedValue({ formHtml: '', successMessage: '', isDefault: true });
-	api.putBanAppealTemplate.mockResolvedValue({ formHtml: '', successMessage: '', isDefault: true });
+	api.previewBanAppealConfirm.mockResolvedValue('<h1>Appeal received</h1>');
+	api.getBanAppealTemplate.mockResolvedValue({ formHtml: '', confirmHtml: '', successMessage: '', isDefault: true });
+	api.putBanAppealTemplate.mockResolvedValue({ formHtml: '', confirmHtml: '', successMessage: '', isDefault: true });
 });
 
 async function openTemplateTab() {
@@ -136,16 +138,41 @@ describe('/security/ban-appeals — custom form editor', () => {
 		).toBeInTheDocument();
 	});
 
-	// G6 — confirming the reset PUTs an empty formHtml (reset to built-in).
+	// G6 — confirming the reset PUTs an empty formHtml, preserving the
+	// confirmation template + success message (full-upsert, reset isolation).
 	it('G_reset_to_builtin_puts_empty', async () => {
-		api.getBanAppealTemplate.mockResolvedValue({ formHtml: VALID_TPL, successMessage: 'x', isDefault: false });
-		api.putBanAppealTemplate.mockResolvedValue({ formHtml: '', successMessage: '', isDefault: true });
+		api.getBanAppealTemplate.mockResolvedValue({ formHtml: VALID_TPL, confirmHtml: '<p>C</p>', successMessage: 'x', isDefault: false });
+		api.putBanAppealTemplate.mockResolvedValue({ formHtml: '', confirmHtml: '<p>C</p>', successMessage: 'x', isDefault: true });
 		await openTemplateTab();
 		await fireEvent.click(screen.getByRole('button', { name: /Revert to built-in/ }));
 		// resetButton + resetConfirmButton share the label; the modal's is last.
 		const confirmBtn = screen.getAllByRole('button', { name: /Revert to built-in/ }).pop();
 		await fireEvent.click(confirmBtn!);
-		await waitFor(() => expect(api.putBanAppealTemplate).toHaveBeenCalledWith('', ''));
+		// Form reset: formHtml="", but confirmHtml and successMessage preserved.
+		await waitFor(() => expect(api.putBanAppealTemplate).toHaveBeenCalledWith('', '<p>C</p>', 'x'));
+	});
+
+	// G6b — editing the confirmation pane previews via the confirm endpoint,
+	// and reverting it PUTs confirmHtml="" while keeping the form intact
+	// (D-C10, two panes / one PUT).
+	it('G_confirm_pane_previews_and_reset_isolates_form', async () => {
+		api.getBanAppealTemplate.mockResolvedValue({
+			formHtml: VALID_TPL,
+			confirmHtml: '<html><body>Merci</body></html>',
+			successMessage: 'x',
+			isDefault: false
+		});
+		await openTemplateTab();
+		// Switch to the confirmation sub-tab.
+		await fireEvent.click(screen.getByRole('tab', { name: /Confirmation page/ }));
+		// The confirmation preview goes through the confirm endpoint, not the form one.
+		await waitFor(() => expect(api.previewBanAppealConfirm).toHaveBeenCalled());
+		// Revert the confirmation.
+		await fireEvent.click(screen.getByRole('button', { name: /Revert to built-in/ }));
+		const confirmBtn = screen.getAllByRole('button', { name: /Revert to built-in/ }).pop();
+		await fireEvent.click(confirmBtn!);
+		// confirmHtml reset to "", but the form template is preserved.
+		await waitFor(() => expect(api.putBanAppealTemplate).toHaveBeenCalledWith(VALID_TPL, '', 'x'));
 	});
 
 	// G7 — the preview always goes through the server (sanitize parity):

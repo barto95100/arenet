@@ -23,7 +23,7 @@
 	import Spinner from '$lib/components/Spinner.svelte';
 	import EmptyState from '$lib/components/EmptyState.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
-	import HtmlEditor from '$lib/components/HtmlEditor.svelte';
+	import TemplateEditorPane from '$lib/components/TemplateEditorPane.svelte';
 	import { serverErrorMessage } from '$lib/api/server-errors';
 	import { pushToast } from '$lib/stores/toast';
 	import { t } from '$lib/i18n';
@@ -35,8 +35,10 @@
 		getBanAppealTemplate,
 		putBanAppealTemplate,
 		previewBanAppealTemplate,
+		previewBanAppealConfirm,
 		missingRequiredPlaceholders,
 		BAN_APPEAL_PLACEHOLDERS,
+		BAN_APPEAL_CONFIRM_PLACEHOLDERS,
 		type BanAppeal,
 		type BanAppealStatus
 	} from '$lib/api/banAppeals';
@@ -116,31 +118,38 @@
 		return 'neutral';
 	}
 
-	// --- Custom form template (#403 P3) --------------------------------
+	// --- Custom templates (#403 P3 form + follow-up confirmation) ------
 	const MAX_SUCCESS_MESSAGE_CHARS = 500;
-	const PREVIEW_DEBOUNCE_MS = 300; // aligned with /settings/error-pages
 	// Mirror of banappeal.formMethodPostRE (template.go) — client UX only.
 	const FORM_METHOD_POST_RE = /<form[^>]*\bmethod\s*=\s*["']?post\b/i;
+
+	// Which template the operator is editing. Default 'form' so the section
+	// opens on the form editor (unchanged from P3).
+	let templateSub = $state<'form' | 'confirm'>('form');
 
 	let tplLoaded = $state(false);
 	let tplLoading = $state(false);
 	let tplLoadError = $state('');
 	let tplHtml = $state('');
+	let tplConfirmHtml = $state('');
 	let tplSuccessMessage = $state('');
 	let tplSaving = $state(false);
 	let resetOpen = $state(false);
-	let editorRef = $state<HtmlEditor | undefined>();
-
-	let previewHtml = $state('');
-	let previewError = $state<string | null>(null);
-	let previewTimer: ReturnType<typeof setTimeout> | null = null;
+	let resetConfirmOpen = $state(false);
 
 	// Empty buffer == built-in (server-derived isDefault mirror). A whitespace-
 	// only buffer trims to "" at save (reset to built-in), so we treat it the
 	// same for the badge + reset-disabled state.
 	const tplIsDefault = $derived(tplHtml.trim() === '');
+	const tplConfirmIsDefault = $derived(tplConfirmHtml.trim() === '');
 	const missingPlaceholders = $derived(missingRequiredPlaceholders(tplHtml));
 	const missingMethodPost = $derived(!tplIsDefault && !FORM_METHOD_POST_RE.test(tplHtml));
+	// The form template gates Save; the confirmation template has no required
+	// placeholders (D-C4), so it never blocks Save.
+	const formValidationItems = $derived([
+		...missingPlaceholders,
+		...(missingMethodPost ? ['method="post"'] : [])
+	]);
 	const saveDisabled = $derived(
 		tplSaving || missingPlaceholders.length > 0 || missingMethodPost
 	);
@@ -151,6 +160,7 @@
 		try {
 			const cfg = await getBanAppealTemplate();
 			tplHtml = cfg.formHtml;
+			tplConfirmHtml = cfg.confirmHtml;
 			tplSuccessMessage = cfg.successMessage;
 			tplLoaded = true;
 		} catch (e) {
@@ -165,44 +175,22 @@
 		if (!tplLoaded && !tplLoading) void loadTemplate();
 	}
 
-	function schedulePreview() {
-		if (previewTimer !== null) clearTimeout(previewTimer);
-		previewTimer = setTimeout(() => {
-			void renderPreview();
-			previewTimer = null;
-		}, PREVIEW_DEBOUNCE_MS);
+	// One PUT is a full upsert of BOTH templates (D-C10): each save/reset sends
+	// the current form + confirm + success, so resetting one never wipes the
+	// other. Every write rebinds all three fields from the server echo.
+	async function putAll(formHtml: string, confirmHtml: string, toastKey: string) {
+		const cfg = await putBanAppealTemplate(formHtml, confirmHtml, tplSuccessMessage);
+		tplHtml = cfg.formHtml;
+		tplConfirmHtml = cfg.confirmHtml;
+		tplSuccessMessage = cfg.successMessage;
+		pushToast(tl(toastKey), 'success');
 	}
-
-	async function renderPreview() {
-		previewError = null;
-		try {
-			// ALWAYS server-rendered — the sanitize path a visitor hits, so
-			// the editor can never show something the public form would not.
-			previewHtml = await previewBanAppealTemplate(tplHtml, tplSuccessMessage);
-		} catch (e) {
-			previewError = serverErrorMessage(e);
-			previewHtml = '';
-		}
-	}
-
-	// Debounced preview on any buffer change, once the section is loaded.
-	// Writes (previewHtml/previewError) happen in a later timer tick, not
-	// during the effect, and the effect does not read them → no feedback loop.
-	$effect(() => {
-		void tplHtml;
-		void tplSuccessMessage;
-		if (section !== 'template' || !tplLoaded) return;
-		schedulePreview();
-	});
 
 	async function saveTemplate() {
 		if (saveDisabled) return;
 		tplSaving = true;
 		try {
-			const cfg = await putBanAppealTemplate(tplHtml, tplSuccessMessage);
-			tplHtml = cfg.formHtml;
-			tplSuccessMessage = cfg.successMessage;
-			pushToast(tl('banAppeals.template.toastSaved'), 'success');
+			await putAll(tplHtml, tplConfirmHtml, 'banAppeals.template.toastSaved');
 		} catch (e) {
 			pushToast(serverErrorMessage(e), 'danger');
 		} finally {
@@ -212,19 +200,24 @@
 
 	async function doReset() {
 		try {
-			const cfg = await putBanAppealTemplate('', '');
-			tplHtml = cfg.formHtml;
-			tplSuccessMessage = cfg.successMessage;
+			await putAll('', tplConfirmHtml, 'banAppeals.template.toastReset');
 			resetOpen = false;
-			pushToast(tl('banAppeals.template.toastReset'), 'success');
 		} catch (e) {
 			pushToast(serverErrorMessage(e), 'danger');
 		}
 	}
 
-	function insertPlaceholder(token: string) {
-		editorRef?.insertAtCursor(token);
+	async function doResetConfirm() {
+		try {
+			await putAll(tplHtml, '', 'banAppeals.template.toastConfirmReset');
+			resetConfirmOpen = false;
+		} catch (e) {
+			pushToast(serverErrorMessage(e), 'danger');
+		}
 	}
+
+	const previewForm = (v: string) => previewBanAppealTemplate(v, tplSuccessMessage);
+	const previewConfirm = (v: string) => previewBanAppealConfirm(v, tplSuccessMessage);
 </script>
 
 <PageHeader title={tl('banAppeals.title')} subtitle={tl('banAppeals.subtitle')}>
@@ -351,132 +344,139 @@
 		<EmptyState title={tl('banAppeals.template.loadErrorTitle')} body={tplLoadError} tone="warn" />
 	{:else}
 		<div class="grid gap-4">
-			{#if tplIsDefault}
+				<!-- Sub-tab: which template is being edited. Only the active pane
+				     is mounted, so the preview runs for one buffer at a time. -->
 				<div
-					class="flex items-center gap-2 rounded-md border border-border-default bg-surface px-3 py-2 text-sm text-secondary"
+					class="flex gap-2"
+					role="tablist"
+					aria-label={tl('banAppeals.template.subNav')}
 				>
-					<Badge variant="neutral">{tl('banAppeals.template.builtinBadge')}</Badge>
-					<span>{tl('banAppeals.template.builtinHint')}</span>
+					<button
+						class="rounded-md px-3 py-1.5 text-sm {templateSub === 'form'
+							? 'bg-accent text-on-accent'
+							: 'bg-surface text-secondary border border-border-default'}"
+						role="tab"
+						aria-selected={templateSub === 'form'}
+						onclick={() => (templateSub = 'form')}
+					>
+						{tl('banAppeals.template.subForm')}
+					</button>
+					<button
+						class="rounded-md px-3 py-1.5 text-sm {templateSub === 'confirm'
+							? 'bg-accent text-on-accent'
+							: 'bg-surface text-secondary border border-border-default'}"
+						role="tab"
+						aria-selected={templateSub === 'confirm'}
+						onclick={() => (templateSub = 'confirm')}
+					>
+						{tl('banAppeals.template.subConfirm')}
+					</button>
 				</div>
-			{/if}
 
-			<div class="grid gap-4 lg:grid-cols-2">
-				<div class="flex flex-col gap-2">
-					<div class="text-sm font-medium text-primary">
-						{tl('banAppeals.template.editorLabel')}
-					</div>
-					<HtmlEditor
-						bind:this={editorRef}
-						bind:value={tplHtml}
-						label={tl('banAppeals.template.editorLabel')}
-						placeholder={tl('banAppeals.template.editorPlaceholder')}
-						minHeight={360}
-					/>
-				</div>
-				<!-- #403 follow-up — pin the preview column so it stays on screen
-				     while the operator scrolls a long CodeMirror buffer, and
-				     bound the iframe to one viewport (content scrolls inside it),
-				     mirroring settings/error-pages .preview-pane/.preview-frame.
-				     Sticky resolves against window scroll: no ancestor (.app-main
-				     is position:relative only, no overflow/transform/contain) is a
-				     scroll container. Gated to lg: where the grid is two columns. -->
-				<div class="preview-pane flex flex-col gap-2 lg:sticky lg:top-[calc(var(--tb-height)+16px)] lg:self-start">
-					<div class="text-sm font-medium text-primary">
-						{tl('banAppeals.template.previewLabel')}
-					</div>
-					{#if previewError}
+				{#if templateSub === 'form'}
+					{#if tplIsDefault}
 						<div
-							class="preview-error rounded-md border border-status-warn bg-surface px-3 py-2 text-sm text-status-warn"
-							role="alert"
+							class="flex items-center gap-2 rounded-md border border-border-default bg-surface px-3 py-2 text-sm text-secondary"
 						>
-							{tl('banAppeals.template.previewError')}: {previewError}
+							<Badge variant="neutral">{tl('banAppeals.template.builtinBadge')}</Badge>
+							<span>{tl('banAppeals.template.builtinHint')}</span>
 						</div>
+					{/if}
+
+					<TemplateEditorPane
+						bind:value={tplHtml}
+						active={templateSub === 'form'}
+						editorLabel={tl('banAppeals.template.editorLabel')}
+						editorPlaceholder={tl('banAppeals.template.editorPlaceholder')}
+						previewLabel={tl('banAppeals.template.previewLabel')}
+						previewErrorLabel={tl('banAppeals.template.previewError')}
+						variablesTitle={tl('banAppeals.template.variablesPanelTitle')}
+						placeholders={BAN_APPEAL_PLACEHOLDERS}
+						previewFn={previewForm}
+						previewDep={tplSuccessMessage}
+						validationTitle={tl('banAppeals.template.missingPlaceholders')}
+						validationItems={formValidationItems}
+					>
+						{#snippet hint()}
+							{tl('banAppeals.template.hint')}
+							{tl('banAppeals.template.fieldNamesHint')}
+							<a
+								href="https://github.com/barto95100/arenet/issues/413"
+								target="_blank"
+								rel="noopener noreferrer"
+								class="underline"
+							>
+								{tl('banAppeals.template.hintErrorMessageLink')}
+							</a>
+						{/snippet}
+					</TemplateEditorPane>
+				{:else}
+					{#if tplConfirmIsDefault}
+						<div
+							class="flex items-center gap-2 rounded-md border border-border-default bg-surface px-3 py-2 text-sm text-secondary"
+						>
+							<Badge variant="neutral">{tl('banAppeals.template.builtinBadge')}</Badge>
+							<span>{tl('banAppeals.template.confirmBuiltinHint')}</span>
+						</div>
+					{/if}
+
+					<TemplateEditorPane
+						bind:value={tplConfirmHtml}
+						active={templateSub === 'confirm'}
+						editorLabel={tl('banAppeals.template.confirmEditorLabel')}
+						editorPlaceholder={tl('banAppeals.template.confirmEditorPlaceholder')}
+						previewLabel={tl('banAppeals.template.confirmPreviewLabel')}
+						previewErrorLabel={tl('banAppeals.template.previewError')}
+						variablesTitle={tl('banAppeals.template.variablesPanelTitle')}
+						placeholders={BAN_APPEAL_CONFIRM_PLACEHOLDERS}
+						previewFn={previewConfirm}
+						previewDep={tplSuccessMessage}
+					>
+						{#snippet hint()}
+							{tl('banAppeals.template.confirmHint')}
+						{/snippet}
+					</TemplateEditorPane>
+				{/if}
+
+				<div class="flex flex-col gap-1">
+					<label class="text-sm font-medium text-primary" for="ba-success-message">
+						{tl('banAppeals.template.successMessageLabel')}
+					</label>
+					<textarea
+						id="ba-success-message"
+						rows="2"
+						maxlength={MAX_SUCCESS_MESSAGE_CHARS}
+						bind:value={tplSuccessMessage}
+						placeholder={tl('banAppeals.template.successMessagePlaceholder')}
+						class="w-full rounded-md border border-border-default bg-surface px-3 py-2 text-sm"
+					></textarea>
+					<span class="text-xs text-muted">
+						{tplSuccessMessage.length} / {MAX_SUCCESS_MESSAGE_CHARS}
+					</span>
+				</div>
+
+				<div class="flex gap-2">
+					<Button variant="primary" onclick={saveTemplate} disabled={saveDisabled} loading={tplSaving}>
+						{tl('banAppeals.template.save')}
+					</Button>
+					{#if templateSub === 'form'}
+						<Button
+							variant="secondary"
+							onclick={() => (resetOpen = true)}
+							disabled={tplIsDefault || tplSaving}
+						>
+							{tl('banAppeals.template.resetButton')}
+						</Button>
 					{:else}
-						<iframe
-							title={tl('banAppeals.template.previewLabel')}
-							sandbox=""
-							srcdoc={previewHtml}
-							class="preview-frame w-full min-h-[360px] rounded-md border border-border-default bg-white lg:h-[calc(100vh-var(--tb-height)-96px)]"
-						></iframe>
+						<Button
+							variant="secondary"
+							onclick={() => (resetConfirmOpen = true)}
+							disabled={tplConfirmIsDefault || tplSaving}
+						>
+							{tl('banAppeals.template.confirmResetButton')}
+						</Button>
 					{/if}
 				</div>
-			</div>
-
-			<div class="flex flex-col gap-1">
-				<label class="text-sm font-medium text-primary" for="ba-success-message">
-					{tl('banAppeals.template.successMessageLabel')}
-				</label>
-				<textarea
-					id="ba-success-message"
-					rows="2"
-					maxlength={MAX_SUCCESS_MESSAGE_CHARS}
-					bind:value={tplSuccessMessage}
-					placeholder={tl('banAppeals.template.successMessagePlaceholder')}
-					class="w-full rounded-md border border-border-default bg-surface px-3 py-2 text-sm"
-				></textarea>
-				<span class="text-xs text-muted">
-					{tplSuccessMessage.length} / {MAX_SUCCESS_MESSAGE_CHARS}
-				</span>
-			</div>
-
-			<div class="rounded-md border border-border-default p-3">
-				<div class="mb-2 text-sm font-medium text-primary">
-					{tl('banAppeals.template.variablesPanelTitle')}
-				</div>
-				<div class="flex flex-wrap gap-2">
-					{#each BAN_APPEAL_PLACEHOLDERS as ph (ph.token)}
-						<button
-							type="button"
-							class="rounded-md border border-border-default bg-surface px-2 py-1 text-xs hover:border-accent"
-							title={ph.label}
-							onclick={() => insertPlaceholder(ph.token)}
-						>
-							<code>{ph.token}</code>
-						</button>
-					{/each}
-				</div>
-				<p class="mt-2 text-xs text-muted">
-					{tl('banAppeals.template.hint')}
-					<a
-						href="https://github.com/barto95100/arenet/issues/413"
-						target="_blank"
-						rel="noopener noreferrer"
-						class="underline"
-					>
-						{tl('banAppeals.template.hintErrorMessageLink')}
-					</a>
-				</p>
-			</div>
-
-			{#if missingPlaceholders.length > 0 || missingMethodPost}
-				<div
-					class="rounded-md border border-status-warn bg-surface px-3 py-2 text-sm text-status-warn"
-					role="alert"
-				>
-					<p class="font-medium">{tl('banAppeals.template.missingPlaceholders')}</p>
-					<ul class="mt-1 list-disc pl-5">
-						{#each missingPlaceholders as ph (ph)}
-							<li><code>{ph}</code></li>
-						{/each}
-						{#if missingMethodPost}
-							<li>{tl('banAppeals.template.missingMethodPost')}</li>
-						{/if}
-					</ul>
-				</div>
-			{/if}
-
-			<div class="flex gap-2">
-				<Button variant="primary" onclick={saveTemplate} disabled={saveDisabled} loading={tplSaving}>
-					{tl('banAppeals.template.save')}
-				</Button>
-				<Button
-					variant="secondary"
-					onclick={() => (resetOpen = true)}
-					disabled={tplIsDefault || tplSaving}
-				>
-					{tl('banAppeals.template.resetButton')}
-				</Button>
-			</div>
 		</div>
 	{/if}
 {/if}
@@ -497,4 +497,13 @@
 	confirmLabel={tl('banAppeals.template.resetConfirmButton')}
 	confirmVariant="danger"
 	onConfirm={doReset}
+/>
+
+<ConfirmDialog
+	bind:open={resetConfirmOpen}
+	title={tl('banAppeals.template.confirmResetConfirmTitle')}
+	message={tl('banAppeals.template.confirmResetConfirmBody')}
+	confirmLabel={tl('banAppeals.template.confirmResetButton')}
+	confirmVariant="danger"
+	onConfirm={doResetConfirm}
 />
