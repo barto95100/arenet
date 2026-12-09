@@ -2791,6 +2791,32 @@
 		"toastRotated": "Signing key rotated — {n} pending link(s) invalidated.",
 		"rotateConfirmTitle": "Rotate the signing key?",
 		"rotateConfirmBody": "This invalidates ALL pending appeal links ({n} pending). Appellants with an old link will need to submit a new appeal.",
-		"rotateConfirmButton": "Rotate key"
+		"rotateConfirmButton": "Rotate key",
+		"sectionNav": "Ban appeals sections",
+		"tabAppeals": "Appeals",
+		"template": {
+			"tabTitle": "Custom form",
+			"editorLabel": "Form HTML template",
+			"editorPlaceholder": "Leave empty to use the built-in form…",
+			"previewLabel": "Preview",
+			"previewError": "Preview failed",
+			"successMessageLabel": "Confirmation message (plain text)",
+			"successMessagePlaceholder": "Your appeal has been recorded. We will review it shortly.",
+			"variablesPanelTitle": "Variables (click to insert)",
+			"hint": "These 7 placeholders are resolved server-side. The error_message placeholder is deliberately absent for now — a failed CAPTCHA re-renders the form with no explanation.",
+			"hintErrorMessageLink": "Track error_message (#413)",
+			"missingPlaceholders": "The form cannot be saved until it contains every required element:",
+			"missingMethodPost": "a <form> with method=\"post\"",
+			"save": "Save template",
+			"resetButton": "Revert to built-in",
+			"resetConfirmTitle": "Revert to the built-in form?",
+			"resetConfirmBody": "This clears your custom template. The public form will fall back to the built-in Arenet form. This cannot be undone.",
+			"resetConfirmButton": "Revert to built-in",
+			"builtinBadge": "Built-in",
+			"builtinHint": "No custom template — the public form uses the built-in Arenet form.",
+			"loadErrorTitle": "Could not load the template",
+			"toastSaved": "Custom form template saved.",
+			"toastReset": "Reverted to the built-in form."
+		}
 	}
 }

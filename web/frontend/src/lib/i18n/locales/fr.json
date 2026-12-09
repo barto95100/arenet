@@ -2791,6 +2791,32 @@
 		"toastRotated": "Clé de signature renouvelée — {n} lien(s) en attente invalidé(s).",
 		"rotateConfirmTitle": "Renouveler la clé de signature ?",
 		"rotateConfirmBody": "Cela invalide TOUS les liens d'appel en attente ({n} en attente). Les appelants avec un ancien lien devront soumettre un nouvel appel.",
-		"rotateConfirmButton": "Renouveler la clé"
+		"rotateConfirmButton": "Renouveler la clé",
+		"sectionNav": "Sections des appels de ban",
+		"tabAppeals": "Appels",
+		"template": {
+			"tabTitle": "Formulaire personnalisé",
+			"editorLabel": "Modèle HTML du formulaire",
+			"editorPlaceholder": "Laisser vide pour utiliser le formulaire intégré…",
+			"previewLabel": "Aperçu",
+			"previewError": "Échec de l'aperçu",
+			"successMessageLabel": "Message de confirmation (texte brut)",
+			"successMessagePlaceholder": "Votre appel a été enregistré. Nous l'examinerons prochainement.",
+			"variablesPanelTitle": "Variables (cliquer pour insérer)",
+			"hint": "Ces 7 variables sont résolues côté serveur. La variable error_message est volontairement absente pour l'instant — un CAPTCHA échoué réaffiche le formulaire sans explication.",
+			"hintErrorMessageLink": "Suivre error_message (#413)",
+			"missingPlaceholders": "Le formulaire ne peut être enregistré tant qu'il ne contient pas tous les éléments requis :",
+			"missingMethodPost": "un <form> avec method=\"post\"",
+			"save": "Enregistrer le modèle",
+			"resetButton": "Revenir au formulaire intégré",
+			"resetConfirmTitle": "Revenir au formulaire intégré ?",
+			"resetConfirmBody": "Cela efface votre modèle personnalisé. Le formulaire public utilisera le formulaire intégré d'Arenet. Cette action est irréversible.",
+			"resetConfirmButton": "Revenir à l'intégré",
+			"builtinBadge": "Intégré",
+			"builtinHint": "Aucun modèle personnalisé — le formulaire public utilise le formulaire intégré d'Arenet.",
+			"loadErrorTitle": "Impossible de charger le modèle",
+			"toastSaved": "Modèle de formulaire personnalisé enregistré.",
+			"toastReset": "Retour au formulaire intégré effectué."
+		}
 	}
 }
