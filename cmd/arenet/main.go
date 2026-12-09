@@ -1529,6 +1529,20 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 	banappeal.SetGlobalClientIPFn(ipExtractor.ClientIP)
 	banappeal.SetGlobalBanResolver(banAppealScenarioResolver{store: obsStore})
 
+	// #403 P1 — install the custom-form template seam over the main BoltDB
+	// singleton (storage.BanAppealTemplateConfig). Read per request (the GET
+	// path is rate-limited); an empty FormHTML or a read error serves the
+	// built-in form (fail-safe). cmd bridges storage → the decoupled
+	// banappeal.BanAppealTemplate value so the handler never imports storage.
+	banappeal.SetGlobalTemplateProvider(func() banappeal.BanAppealTemplate {
+		c, err := store.GetBanAppealTemplateConfig(context.Background())
+		if err != nil {
+			logger.Warn("ban-appeal: template load failed, serving built-in", "err", err)
+			return banappeal.BanAppealTemplate{}
+		}
+		return banappeal.BanAppealTemplate{FormHTML: c.FormHTML, SuccessMessage: c.SuccessMessage}
+	})
+
 	// Generate setup token if the users bucket is empty. The token
 	// is logged at Info so the operator can paste it into /setup.
 	userCount, err := userStore.Count(ctx)

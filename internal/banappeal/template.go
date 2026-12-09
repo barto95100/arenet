@@ -1,0 +1,143 @@
+// Arenet - Homelab-friendly reverse proxy with integrated security
+// Copyright (C) 2026  The Arenet Authors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as
+// published by the Free Software Foundation, either version 3 of the
+// License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see https://www.gnu.org/licenses/.
+
+package banappeal
+
+import (
+	"fmt"
+	"html"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync/atomic"
+)
+
+// Placeholder tokens the operator may use in a custom form template (#403, the
+// fixed set of 7 — D4). Any other `{…}` is passed through as literal text by
+// the substitution and then sanitized. Values are HTML-escaped at substitution
+// time; the whole document is then run through banAppealSanitizer, so a token
+// sitting in an attribute (action_url, captcha_token, message_maxlen) is a real
+// escaped value by the time bluemonday sees it — never a `{…}` it would URL-
+// encode (the resolve-before-sanitize rule).
+const (
+	PlaceholderRequestHost     = "{arenet.request.host}"
+	PlaceholderRequestPath     = "{arenet.request.path}"
+	PlaceholderMessageMaxlen   = "{arenet.ban-appeal.message_maxlen}"
+	PlaceholderCaptchaQuestion = "{arenet.ban-appeal.captcha_question}"
+	PlaceholderCaptchaToken    = "{arenet.ban-appeal.captcha_token}"
+	PlaceholderActionURL       = "{arenet.ban-appeal.action_url}"
+	PlaceholderSuccessMessage  = "{arenet.ban-appeal.success_message}"
+)
+
+// requiredPlaceholders must appear in a non-empty custom template, else the
+// form cannot function (no CAPTCHA field → every appellant is rejected).
+var requiredPlaceholders = []string{
+	PlaceholderCaptchaToken,
+	PlaceholderCaptchaQuestion,
+	PlaceholderActionURL,
+}
+
+// formMethodPostRE matches a <form ... method="post" ...> opening tag
+// (case-insensitive, quote-flexible). The custom template must POST.
+var formMethodPostRE = regexp.MustCompile(`(?i)<form[^>]*\bmethod\s*=\s*["']?post\b`)
+
+// ValidateTemplateHTML applies the save-time validation (#403 D2): a non-empty
+// custom template must carry every required placeholder and a method="post"
+// form. The message is actionable (names the missing token). An empty template
+// is valid — it means "use the built-in form". This validator lives here (not
+// in storage) because it owns the placeholder set; the P2 save endpoint calls
+// it before persisting.
+func ValidateTemplateHTML(formHTML string) error {
+	if formHTML == "" {
+		return nil
+	}
+	for _, ph := range requiredPlaceholders {
+		if !strings.Contains(formHTML, ph) {
+			return fmt.Errorf("ban-appeal template: missing required placeholder %s", ph)
+		}
+	}
+	if !formMethodPostRE.MatchString(formHTML) {
+		return fmt.Errorf(`ban-appeal template: requires a form with method="post"`)
+	}
+	return nil
+}
+
+// BanAppealTemplate is the resolved template snapshot the handler renders from.
+// It is the decoupled value the TemplateProvider seam returns, so the handler
+// never imports the storage package.
+type BanAppealTemplate struct {
+	// FormHTML is the operator form-page template. Empty → built-in form.
+	FormHTML string
+	// SuccessMessage is the operator confirmation text (empty → built-in
+	// wording). Rendered HTML-escaped.
+	SuccessMessage string
+}
+
+// TemplateProvider returns the current template snapshot. It is a seam so the
+// handler stays decoupled from storage (mirror of ClientIPFunc / BanResolver).
+type TemplateProvider func() BanAppealTemplate
+
+var globalTemplateProvider atomic.Pointer[TemplateProvider]
+
+// SetGlobalTemplateProvider installs the template seam. nil clears it (the
+// handler then always serves the built-in form).
+func SetGlobalTemplateProvider(fn TemplateProvider) {
+	if fn == nil {
+		globalTemplateProvider.Store(nil)
+		return
+	}
+	globalTemplateProvider.Store(&fn)
+}
+
+// GlobalTemplateProvider returns the installed provider, or nil.
+func GlobalTemplateProvider() TemplateProvider {
+	p := globalTemplateProvider.Load()
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+// currentTemplate returns the live template snapshot, or a zero value (built-in)
+// when no provider is installed.
+func currentTemplate() BanAppealTemplate {
+	if fn := GlobalTemplateProvider(); fn != nil {
+		return fn()
+	}
+	return BanAppealTemplate{}
+}
+
+// renderForm renders the appeal form. Empty FormHTML → the built-in
+// formPage(...) unchanged (byte-identical fallback, D3), which still shows the
+// inline error note. A custom template substitutes the 7 placeholders (each
+// value HTML-escaped) and is sanitized; the inline error note is NOT shown on a
+// custom template (it is not one of the fixed 7 placeholders — a retry simply
+// re-renders a fresh form).
+func renderForm(tpl BanAppealTemplate, a, b int, token, note, host, path string) string {
+	if tpl.FormHTML == "" {
+		return formPage(a, b, token, note)
+	}
+	repl := strings.NewReplacer(
+		PlaceholderRequestHost, html.EscapeString(host),
+		PlaceholderRequestPath, html.EscapeString(path),
+		PlaceholderMessageMaxlen, strconv.Itoa(maxMessageChars),
+		PlaceholderCaptchaQuestion, html.EscapeString(fmt.Sprintf("%d + %d", a, b)),
+		PlaceholderCaptchaToken, html.EscapeString(token),
+		PlaceholderActionURL, html.EscapeString(MountPath),
+		PlaceholderSuccessMessage, html.EscapeString(tpl.SuccessMessage),
+	)
+	return sanitizeFormHTML(repl.Replace(tpl.FormHTML))
+}

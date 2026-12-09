@@ -117,6 +117,10 @@ const (
 	// Task 1 (v2.19.0) — operator-uploaded TLS certificates served on
 	// a route via load_pem. See external_cert.go.
 	bucketExternalCertificates = "external_certificates"
+	// #403 (v2.89.0) — single-row custom template for the public
+	// ban-appeal form, keyed "config". Empty → built-in form.
+	// See ban_appeal_template_config.go.
+	bucketBanAppealTemplate = "ban_appeal_template"
 )
 
 // ErrNotFound is returned when a requested record does not exist.
@@ -199,6 +203,7 @@ func NewStore(dbPath string) (*Store, error) {
 			[]byte(bucketRouteCheck),           // v2.35 — post-apply route check
 			[]byte(bucketAccessLog),            // v2.50 — HTTP access log for CrowdSec
 			[]byte(bucketTCPServices),          // v2.42 — layer-4 services
+			[]byte(bucketBanAppealTemplate),    // #403 — ban-appeal custom form
 		} {
 			if _, err := tx.CreateBucketIfNotExists(name); err != nil {
 				return fmt.Errorf("create bucket %q: %w", name, err)
