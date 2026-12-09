@@ -45,6 +45,9 @@ type Storer interface {
 	// would take services off the network without a word.
 	ListTCPServices(ctx context.Context) ([]storage.TCPService, error)
 	GetMaintenancePageConfig(ctx context.Context) (storage.MaintenancePageConfig, error)
+	// #403 P2 — the operator-supplied ban-appeal form template. No
+	// secret: it is HTML + a success message.
+	GetBanAppealTemplateConfig(ctx context.Context) (storage.BanAppealTemplateConfig, error)
 	ListAlertChannels(ctx context.Context) ([]storage.Channel, error)
 	ListAlertRules(ctx context.Context) ([]storage.AlertRule, error)
 	GetCrowdSecConfig(ctx context.Context) (storage.CrowdSecConfig, error)

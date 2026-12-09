@@ -71,10 +71,13 @@ type RestoreSnapshotInput struct {
 // are deleted (except ServerPosition); empty slices clear their
 // bucket.
 type RestoreExtras struct {
-	ManagedDomains     []ManagedDomain
-	ErrorTemplates     []ErrorPageTemplate
-	TCPServices        []TCPService
-	MaintenancePage    *MaintenancePageConfig
+	ManagedDomains  []ManagedDomain
+	ErrorTemplates  []ErrorPageTemplate
+	TCPServices     []TCPService
+	MaintenancePage *MaintenancePageConfig
+	// BanAppealTemplate (#403 P2) nil leaves the template bucket empty
+	// (the built-in form is served). No secret.
+	BanAppealTemplate  *BanAppealTemplateConfig
 	AlertChannels      []Channel
 	AlertRules         []AlertRule
 	CrowdSecConfig     *CrowdSecConfig
@@ -143,8 +146,8 @@ func (e *RestoreExtras) rows() (map[string]map[string][]byte, error) {
 		return nil
 	}
 	for _, b := range []string{bucketManagedDomains, bucketErrorTemplates, bucketMaintenancePage,
-		bucketAlertingChannels, bucketAlertRules, bucketCrowdSecConfig, bucketAutomation,
-		bucketUpdateCheck, bucketGeoIPUpdate, bucketBackupSchedule, bucketRouteCheck,
+		bucketBanAppealTemplate, bucketAlertingChannels, bucketAlertRules, bucketCrowdSecConfig,
+		bucketAutomation, bucketUpdateCheck, bucketGeoIPUpdate, bucketBackupSchedule, bucketRouteCheck,
 		bucketTCPServices} {
 		out[b] = map[string][]byte{}
 	}
@@ -179,6 +182,7 @@ func (e *RestoreExtras) rows() (map[string]map[string][]byte, error) {
 		set         bool
 	}{
 		{bucketMaintenancePage, maintenancePageKey, e.MaintenancePage, e.MaintenancePage != nil},
+		{bucketBanAppealTemplate, banAppealTemplateKey, e.BanAppealTemplate, e.BanAppealTemplate != nil},
 		{bucketCrowdSecConfig, crowdSecConfigKey, e.CrowdSecConfig, e.CrowdSecConfig != nil},
 		{bucketAutomation, automationKeyCredentials, e.WatcherCredentials, e.WatcherCredentials != nil},
 		{bucketAutomation, automationKeyRules, e.AutomationRules, len(e.AutomationRules) > 0},

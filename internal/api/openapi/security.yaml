@@ -438,6 +438,94 @@ paths:
                         resolvedAt: { type: [string, 'null'], format: date-time }
                         resolvedBy: { type: string }
 
+  /security/ban-appeals/template:
+    get:
+      summary: Read the ban-appeal form template (#403 P2)
+      description: |
+        The operator-supplied public ban-appeal form template. An empty
+        `formHtml` (`isDefault: true`) means the built-in Go-generated form is
+        served; the built-in has no static HTML, so preview it via the preview
+        endpoint with an empty body. Viewer-accessible so the settings editor
+        can load without admin scope.
+      tags: [Security]
+      x-arenet-role: viewer
+      responses:
+        '200':
+          description: The current template.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [formHtml, successMessage, isDefault]
+                properties:
+                  formHtml: { type: string }
+                  successMessage: { type: string }
+                  isDefault: { type: boolean }
+    put:
+      summary: Update the ban-appeal form template (#403 P2)
+      description: |
+        Admin-only. Validates required placeholders + `method="post"` first,
+        then the size caps, before persisting. An empty (or whitespace-only)
+        `formHtml` resets to the built-in form. The audit row carries size
+        metadata only — never the template content.
+      tags: [Security]
+      x-arenet-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [formHtml, successMessage]
+              properties:
+                formHtml: { type: string }
+                successMessage: { type: string }
+      responses:
+        '200':
+          description: Saved (echoes the persisted template).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [formHtml, successMessage, isDefault]
+                properties:
+                  formHtml: { type: string }
+                  successMessage: { type: string }
+                  isDefault: { type: boolean }
+        '400':
+          description: Invalid template (missing placeholder, no method=post, or over a size cap).
+
+  /security/ban-appeals/template/preview:
+    post:
+      summary: Preview a ban-appeal form template (#403 P2)
+      description: |
+        Renders a candidate template through the exact same sanitize +
+        placeholder pipeline the live form uses, with fixed sample CAPTCHA
+        values. Writes nothing. An empty `formHtml` previews the built-in form.
+        Viewer-accessible (read-only compute).
+      tags: [Security]
+      x-arenet-role: viewer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [formHtml, successMessage]
+              properties:
+                formHtml: { type: string }
+                successMessage: { type: string }
+      responses:
+        '200':
+          description: The sanitized, placeholder-resolved HTML.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [html]
+                properties:
+                  html: { type: string }
+
   /security/ban-appeals/{uuid}/resolve:
     post:
       summary: Resolve a ban appeal (#363)

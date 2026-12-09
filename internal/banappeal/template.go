@@ -141,3 +141,30 @@ func renderForm(tpl BanAppealTemplate, a, b int, token, note, host, path string)
 	)
 	return sanitizeFormHTML(repl.Replace(tpl.FormHTML))
 }
+
+// Preview sample values (#403 P2). These are INVARIANTS: RenderPreview
+// resolves the placeholders with exactly these values so the editor
+// preview is deterministic. A future change here must be motivated — a
+// guard (G_preview_sample_values_invariant) pins them. message_maxlen is
+// NOT listed: it is always derived from maxMessageChars (single source).
+const (
+	previewCaptchaA     = 3
+	previewCaptchaB     = 4
+	previewCaptchaToken = "PREVIEW"
+	previewRequestHost  = "example.com"
+	previewRequestPath  = "/"
+)
+
+// RenderPreview renders a candidate template through the EXACT same
+// pipeline the live GET handler uses (renderForm → sanitizeFormHTML),
+// with the fixed sample placeholder values above. It is the server-side
+// preview behind the P2 preview endpoint.
+//
+// Because it wraps the unmodified renderForm, the editor preview and the
+// visitor-facing form cannot diverge in how they sanitize HTML or
+// resolve placeholders — there is exactly one sanitize path. An empty
+// template previews the built-in form (renderForm falls back to formPage
+// with these sample values).
+func RenderPreview(tpl BanAppealTemplate) string {
+	return renderForm(tpl, previewCaptchaA, previewCaptchaB, previewCaptchaToken, "", previewRequestHost, previewRequestPath)
+}
