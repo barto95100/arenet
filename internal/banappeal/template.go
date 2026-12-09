@@ -50,6 +50,28 @@ var requiredPlaceholders = []string{
 	PlaceholderActionURL,
 }
 
+// Form field names the POST handler reads from the submitted form
+// (serveSubmit: r.PostForm.Get). A custom template supplies VALUES via
+// placeholders, not these names, so it MUST name its inputs with exactly these
+// strings or every appeal silently breaks (bad captcha / lost message). The
+// handler and the save-time validator both reference these constants, and
+// TestG_required_field_names_pinned pins them to the wire contract.
+const (
+	FieldChallenge = "challenge"
+	FieldAnswer    = "answer"
+	FieldMessage   = "message"
+)
+
+// requiredFieldNames is the set a non-empty custom template must carry as input
+// name= attributes (mirror of requiredPlaceholders, for the field-name check).
+var requiredFieldNames = []string{FieldChallenge, FieldAnswer, FieldMessage}
+
+// fieldNameRE builds a quote-flexible matcher for name="<field>" (single, double
+// or unquoted), case-insensitive, used by ValidateTemplateHTML.
+func fieldNameRE(field string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)\bname\s*=\s*["']?` + regexp.QuoteMeta(field) + `\b`)
+}
+
 // formMethodPostRE matches a <form ... method="post" ...> opening tag
 // (case-insensitive, quote-flexible). The custom template must POST.
 var formMethodPostRE = regexp.MustCompile(`(?i)<form[^>]*\bmethod\s*=\s*["']?post\b`)
@@ -71,6 +93,15 @@ func ValidateTemplateHTML(formHTML string) error {
 	}
 	if !formMethodPostRE.MatchString(formHTML) {
 		return fmt.Errorf(`ban-appeal template: requires a form with method="post"`)
+	}
+	// Field names: placeholders supply values, not names. Without the exact
+	// input names the handler reads, the form passes validation but breaks
+	// every appeal. The error names the missing field so the operator can fix
+	// it (mirror of the placeholder message).
+	for _, field := range requiredFieldNames {
+		if !fieldNameRE(field).MatchString(formHTML) {
+			return fmt.Errorf(`ban-appeal template: missing required form field name="%s"`, field)
+		}
 	}
 	return nil
 }

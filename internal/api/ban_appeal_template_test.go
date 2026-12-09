@@ -34,9 +34,11 @@ import (
 const tmplPath = "/api/v1/security/ban-appeals/template"
 const tmplPreviewPath = "/api/v1/security/ban-appeals/template/preview"
 
-// validBanAppealTemplate carries the 3 required placeholders + method=post.
+// validBanAppealTemplate carries the 3 required placeholders + method=post +
+// the 3 required field names (challenge/answer/message).
 const validBanAppealTemplate = `<form method="post" action="{arenet.ban-appeal.action_url}">` +
 	`<p>{arenet.ban-appeal.captcha_question}</p>` +
+	`<textarea name="message" maxlength="{arenet.ban-appeal.message_maxlen}"></textarea>` +
 	`<input type="hidden" name="challenge" value="{arenet.ban-appeal.captcha_token}">` +
 	`<input type="text" name="answer"><button type="submit">Send</button></form>`
 
