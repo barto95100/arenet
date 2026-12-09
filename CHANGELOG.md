@@ -12,6 +12,15 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+### Fixed
+
+- **Ban-appeal template editor preview was too small and scrolled away** — the
+  custom-form preview column is now pinned (sticky) and the preview iframe is
+  bounded to one viewport, so it stays on screen while the operator scrolls a
+  long template, mirroring the Settings → Error pages editor. Previously the
+  preview was a short fixed-height box that disappeared as soon as the CodeMirror
+  buffer grew past it (#403 follow-up).
+
 ## [2.89.0] - 2026-12-09
 
 ### Added

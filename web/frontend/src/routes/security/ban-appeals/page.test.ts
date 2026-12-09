@@ -176,6 +176,30 @@ describe('/security/ban-appeals — custom form editor', () => {
 		expect(frame.getAttribute('sandbox') ?? '').not.toContain('allow-scripts');
 	});
 
+	// G8b — the preview column is pinned (sticky) and the iframe is bounded to
+	// one viewport, so it stays on screen while the operator scrolls a long
+	// buffer instead of being a tiny fixed box that scrolls away (#403 follow-up,
+	// mirrors settings/error-pages). Structural tripwire: jsdom cannot render
+	// `position: sticky`, so this guards the contract classes — a revert to the
+	// ad-hoc fixed-height / non-sticky preview reddens it.
+	it('G_preview_pane_sticky_viewport_sized', async () => {
+		api.getBanAppealTemplate.mockResolvedValue({ formHtml: VALID_TPL, successMessage: '', isDefault: false });
+		await openTemplateTab();
+		const frame = (await waitFor(() => {
+			const el = document.querySelector('iframe.preview-frame');
+			expect(el).not.toBeNull();
+			return el;
+		})) as HTMLIFrameElement;
+		// The pane that holds the preview is sticky and starts (not stretches).
+		const pane = frame.closest('.preview-pane');
+		expect(pane).not.toBeNull();
+		expect(pane!.className).toContain('lg:sticky');
+		expect(pane!.className).toContain('lg:self-start');
+		// The iframe is bounded to one viewport, not pinned to a tiny fixed box.
+		expect(frame.className).toContain('lg:h-[calc(100vh-var(--tb-height)-96px)]');
+		expect(frame.getAttribute('style') ?? '').not.toContain('min-height: 360px');
+	});
+
 	// G9 — a failed preview shows an inline error, never a blank iframe.
 	it('G_preview_error_shown_not_hidden', async () => {
 		api.getBanAppealTemplate.mockResolvedValue({ formHtml: VALID_TPL, successMessage: '', isDefault: false });
