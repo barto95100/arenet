@@ -40,6 +40,14 @@ const (
 	PlaceholderCaptchaToken    = "{arenet.ban-appeal.captcha_token}"
 	PlaceholderActionURL       = "{arenet.ban-appeal.action_url}"
 	PlaceholderSuccessMessage  = "{arenet.ban-appeal.success_message}"
+	// PlaceholderErrorMessage is the OPTIONAL inline-error token (#413). It is
+	// never required (absent from requiredPlaceholders): it resolves to the
+	// handler's short, generic failure note (HTML-escaped) when a CAPTCHA retry
+	// re-renders the form, and to the empty string on the first display — so a
+	// template carrying it is byte-identical to v2.90.0 on first render. The
+	// built-in form already shows the note via formPage; this token gives a
+	// CUSTOM template the same inline feedback (which renderForm otherwise drops).
+	PlaceholderErrorMessage = "{arenet.ban-appeal.error_message}"
 )
 
 // requiredPlaceholders must appear in a non-empty custom template, else the
@@ -156,10 +164,11 @@ func currentTemplate() BanAppealTemplate {
 
 // renderForm renders the appeal form. Empty FormHTML → the built-in
 // formPage(...) unchanged (byte-identical fallback, D3), which still shows the
-// inline error note. A custom template substitutes the 7 placeholders (each
-// value HTML-escaped) and is sanitized; the inline error note is NOT shown on a
-// custom template (it is not one of the fixed 7 placeholders — a retry simply
-// re-renders a fresh form).
+// inline error note. A custom template substitutes the fixed placeholder set
+// (each value HTML-escaped) and is sanitized. The optional error_message token
+// (#413) resolves to the handler's short failure note — empty on the first
+// display, non-empty on a CAPTCHA retry — giving a custom template the same
+// inline feedback the built-in form has (which renderForm used to drop).
 func renderForm(tpl BanAppealTemplate, a, b int, token, note, host, path string) string {
 	if tpl.FormHTML == "" {
 		return formPage(a, b, token, note)
@@ -172,6 +181,7 @@ func renderForm(tpl BanAppealTemplate, a, b int, token, note, host, path string)
 		PlaceholderCaptchaToken, html.EscapeString(token),
 		PlaceholderActionURL, html.EscapeString(MountPath),
 		PlaceholderSuccessMessage, html.EscapeString(tpl.SuccessMessage),
+		PlaceholderErrorMessage, html.EscapeString(note),
 	)
 	return sanitizeFormHTML(repl.Replace(tpl.FormHTML))
 }
@@ -218,6 +228,11 @@ const (
 	previewCaptchaToken = "PREVIEW"
 	previewRequestHost  = "example.com"
 	previewRequestPath  = "/"
+	// previewErrorMessage is the sample inline error the editor preview shows so
+	// an operator can see where {arenet.ban-appeal.error_message} lands and what
+	// a failed-CAPTCHA retry looks like (#413). Preview-only: the live first GET
+	// passes an empty note, so this never affects the visitor-facing first render.
+	previewErrorMessage = "The verification answer was incorrect. Please try again."
 )
 
 // RenderPreview renders a candidate template through the EXACT same
@@ -231,5 +246,12 @@ const (
 // template previews the built-in form (renderForm falls back to formPage
 // with these sample values).
 func RenderPreview(tpl BanAppealTemplate) string {
-	return renderForm(tpl, previewCaptchaA, previewCaptchaB, previewCaptchaToken, "", previewRequestHost, previewRequestPath)
+	// Sample error ONLY for a custom template, so the operator can see where
+	// {arenet.ban-appeal.error_message} lands (#413). An empty template previews
+	// the built-in form with no note — byte-identical to the live first render.
+	note := ""
+	if tpl.FormHTML != "" {
+		note = previewErrorMessage
+	}
+	return renderForm(tpl, previewCaptchaA, previewCaptchaB, previewCaptchaToken, note, previewRequestHost, previewRequestPath)
 }
