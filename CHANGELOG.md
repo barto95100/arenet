@@ -12,6 +12,30 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+## [2.89.0] - 2026-12-09
+
+### Added
+
+- **Ban-appeal customizable public form (#403)** — operators can now replace the
+  built-in `/_arenet/ban-appeal` form with a custom HTML template, edited under
+  **Security → Ban Appeals → Custom form**. Shipped in three phases: the backend
+  render pipeline resolves + sanitizes the operator template per request, with a
+  byte-identical fallback to the built-in form when unconfigured (P1, #412); a
+  viewer/admin REST surface (`GET`/`PUT` plus a `POST …/preview`) that validates
+  required placeholders + `method="post"` before persisting, audits saves with
+  size-metadata only (never the template body, which may be operator-private),
+  and round-trips through backup/restore (P2, #414); and a CodeMirror editor with
+  a server-rendered sandboxed (`sandbox=""`) preview, a Variables panel for the 7
+  fixed placeholders, inline required-placeholder feedback with a greyed Save, and
+  a revert-to-built-in confirmation (P3, #415). The preview always renders through
+  the server, so what the operator sees is byte-for-byte the sanitized form a
+  visitor receives. The `{arenet.ban-appeal.error_message}` placeholder is a
+  tracked follow-up (#413).
+- **Ban-appeal placeholders in the alert rule editor (#411)** — the alerting rule
+  editor now documents the `ban_appeal` source's template placeholders inline, so
+  an operator composing a notification rule sees the available fields without
+  leaving the form.
+
 ### Changed
 
 - **Release pipeline gates on a green main CI (#407)** — `release.yml` now runs a
@@ -337,7 +361,8 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
   collapsed rows before the counted table)
   ([#352](https://github.com/barto95100/arenet/pull/352)).
 
-[Unreleased]: https://github.com/barto95100/arenet/compare/v2.88.1...HEAD
+[Unreleased]: https://github.com/barto95100/arenet/compare/v2.89.0...HEAD
+[2.89.0]: https://github.com/barto95100/arenet/compare/v2.88.1...v2.89.0
 [2.88.1]: https://github.com/barto95100/arenet/compare/v2.88.0...v2.88.1
 [2.88.0]: https://github.com/barto95100/arenet/compare/v2.87.4...v2.88.0
 [2.87.4]: https://github.com/barto95100/arenet/compare/v2.87.3...v2.87.4
