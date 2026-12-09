@@ -186,7 +186,7 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 	}
 
 	// CAPTCHA: verify the signed challenge and the arithmetic answer.
-	token := r.PostForm.Get("challenge")
+	token := r.PostForm.Get(FieldChallenge)
 	claims, ok := store.Verify(token)
 	if !ok {
 		h.rejectForm(w, r, store, ip, "captcha_token", "The verification expired or was invalid. Please try again.")
@@ -197,7 +197,7 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 		h.rejectForm(w, r, store, ip, "captcha_claims", "The verification was invalid. Please try again.")
 		return nil
 	}
-	got, err := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("answer")))
+	got, err := strconv.Atoi(strings.TrimSpace(r.PostForm.Get(FieldAnswer)))
 	if err != nil || got != want {
 		h.rejectForm(w, r, store, ip, "captcha_answer", "The verification answer was incorrect. Please try again.")
 		return nil
@@ -207,7 +207,7 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 	// reject (400 + friendly message, Q4) — not silently cleaned, so the user
 	// knows why and the operator never sees a silently-mangled message. The
 	// length cap (maxMessageChars) IS a silent truncation (length, not content).
-	msg := r.PostForm.Get("message")
+	msg := r.PostForm.Get(FieldMessage)
 	if hasDisallowedControl(msg) {
 		slog.Info("ban-appeal: submission rejected", slog.String("client_ip", ip), slog.String("reason", "control_chars"))
 		writeNeutral(w, http.StatusBadRequest, "Your message contained characters that are not allowed. Please use plain text.")
@@ -240,7 +240,7 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 			// (same successMessage), so not-banned is not an oracle (#404).
 			slog.Info("ban-appeal: submission from non-banned IP ignored",
 				slog.String("client_ip", ip))
-			writeHTML(w, http.StatusOK, confirmPage(currentTemplate().SuccessMessage))
+			writeHTML(w, http.StatusOK, renderConfirm(currentTemplate(), r.Host, r.URL.Path))
 			return nil
 		default:
 			scenario = sc
@@ -257,7 +257,7 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 		return nil
 	}
 	slog.Info("ban-appeal: appeal submitted", slog.String("client_ip", ip), slog.String("scenario", scenario))
-	writeHTML(w, http.StatusOK, confirmPage(currentTemplate().SuccessMessage))
+	writeHTML(w, http.StatusOK, renderConfirm(currentTemplate(), r.Host, r.URL.Path))
 	return nil
 }
 

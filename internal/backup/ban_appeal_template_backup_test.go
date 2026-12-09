@@ -33,6 +33,7 @@ func TestBackupBanAppealTemplate_RoundTrip_G(t *testing.T) {
 	src, srcUsers := newTestStoreWithUserStore(t)
 	want := storage.BanAppealTemplateConfig{
 		FormHTML:       `<form method="post" action="{arenet.ban-appeal.action_url}">{arenet.ban-appeal.captcha_token}</form>`,
+		ConfirmHTML:    `<html><body><h1>Merci</h1><p>{arenet.ban-appeal.success_message}</p></body></html>`,
 		SuccessMessage: "Thanks, we will review it.",
 	}
 	if err := src.PutBanAppealTemplateConfig(ctx, want); err != nil {

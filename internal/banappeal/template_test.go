@@ -183,6 +183,43 @@ func TestG_no_captcha_placeholder_breaks_save(t *testing.T) {
 	}
 }
 
+// --- form field-name validation (separate ticket) -------------------------
+
+// TestG_missing_field_name_breaks_save — a template carrying the required
+// placeholders + method=post but a wrong/absent input name is rejected with an
+// actionable error naming the missing field. The placeholders supply values,
+// not field names; without name="challenge"/"answer"/"message" the handler
+// reads nothing and every appeal silently breaks.
+func TestG_missing_field_name_breaks_save(t *testing.T) {
+	cases := map[string]string{
+		FieldAnswer:    strings.Replace(customTemplate, `name="answer"`, `name="reponse"`, 1),
+		FieldChallenge: strings.Replace(customTemplate, `name="challenge"`, `name="jeton"`, 1),
+		FieldMessage:   strings.Replace(customTemplate, `name="message"`, `name="msg"`, 1),
+	}
+	for field, tpl := range cases {
+		err := ValidateTemplateHTML(tpl)
+		if err == nil || !strings.Contains(err.Error(), field) {
+			t.Errorf("missing name=%q: expected actionable error naming it, got %v", field, err)
+		}
+	}
+	// The canonical template (correct names) still validates.
+	if err := ValidateTemplateHTML(customTemplate); err != nil {
+		t.Fatalf("canonical template rejected by name validation: %v", err)
+	}
+}
+
+// TestG_required_field_names_pinned — cross-boundary pin: the field-name
+// constants the validator enforces MUST equal the exact wire strings the POST
+// handler reads (r.PostForm.Get) and the handler tests submit
+// (url.Values{"challenge","answer","message"}). A rename on one side without
+// the other silently breaks every appeal; this reddens on any drift.
+func TestG_required_field_names_pinned(t *testing.T) {
+	if FieldChallenge != "challenge" || FieldAnswer != "answer" || FieldMessage != "message" {
+		t.Fatalf("field-name constants drifted from the wire contract: challenge=%q answer=%q message=%q",
+			FieldChallenge, FieldAnswer, FieldMessage)
+	}
+}
+
 // --- security invariants preserved with a custom template ------------------
 
 func TestG_not_banned_response_still_indistinguishable(t *testing.T) {

@@ -34,9 +34,11 @@ import (
 const tmplPath = "/api/v1/security/ban-appeals/template"
 const tmplPreviewPath = "/api/v1/security/ban-appeals/template/preview"
 
-// validBanAppealTemplate carries the 3 required placeholders + method=post.
+// validBanAppealTemplate carries the 3 required placeholders + method=post +
+// the 3 required field names (challenge/answer/message).
 const validBanAppealTemplate = `<form method="post" action="{arenet.ban-appeal.action_url}">` +
 	`<p>{arenet.ban-appeal.captcha_question}</p>` +
+	`<textarea name="message" maxlength="{arenet.ban-appeal.message_maxlen}"></textarea>` +
 	`<input type="hidden" name="challenge" value="{arenet.ban-appeal.captcha_token}">` +
 	`<input type="text" name="answer"><button type="submit">Send</button></form>`
 
@@ -94,9 +96,92 @@ func TestG_get_wire_shape(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
 	}
 	got := strings.TrimSpace(rec.Body.String())
-	want := `{"formHtml":"","successMessage":"","isDefault":true}`
+	want := `{"formHtml":"","confirmHtml":"","successMessage":"","isDefault":true}`
 	if got != want {
 		t.Errorf("GET wire shape\n got=%s\nwant=%s", got, want)
+	}
+}
+
+// TestG_confirm_html_round_trips_via_put — a PUT carrying confirmHtml echoes
+// it and a following GET reflects it (#403 follow-up).
+func TestG_confirm_html_round_trips_via_put(t *testing.T) {
+	env := newTestEnv(t, false)
+	confirmTpl := `<html><body><h1>Merci</h1></body></html>`
+	body := `{"formHtml":` + jsonString(validBanAppealTemplate) +
+		`,"confirmHtml":` + jsonString(confirmTpl) + `,"successMessage":"Thanks."}`
+	rec := putTemplate(t, env, body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status=%d body=%s", rec.Code, rec.Body)
+	}
+	var echo banAppealTemplateResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &echo); err != nil {
+		t.Fatalf("decode PUT echo: %v", err)
+	}
+	if echo.ConfirmHTML != confirmTpl {
+		t.Errorf("PUT echo confirmHtml = %q, want %q", echo.ConfirmHTML, confirmTpl)
+	}
+	getReq := httptest.NewRequest(http.MethodGet, tmplPath, nil)
+	getRec := httptest.NewRecorder()
+	env.router.ServeHTTP(getRec, getReq)
+	var got banAppealTemplateResponse
+	if err := json.Unmarshal(getRec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode GET: %v", err)
+	}
+	if got.ConfirmHTML != confirmTpl {
+		t.Errorf("GET after PUT confirmHtml = %q, want %q", got.ConfirmHTML, confirmTpl)
+	}
+}
+
+// TestG_confirm_reset_does_not_touch_form — resetting the confirmation
+// (confirmHtml="") in a PUT that keeps formHtml must not wipe the form, and
+// vice-versa (D-C10, two panes / one PUT).
+func TestG_confirm_reset_does_not_touch_form(t *testing.T) {
+	env := newTestEnv(t, false)
+	// Seed both.
+	seed := `{"formHtml":` + jsonString(validBanAppealTemplate) +
+		`,"confirmHtml":` + jsonString(`<html><body>C</body></html>`) + `,"successMessage":"S"}`
+	if rec := putTemplate(t, env, seed); rec.Code != http.StatusOK {
+		t.Fatalf("seed PUT status=%d body=%s", rec.Code, rec.Body)
+	}
+	// Reset only the confirmation, keep the form.
+	resetConfirm := `{"formHtml":` + jsonString(validBanAppealTemplate) + `,"confirmHtml":"","successMessage":"S"}`
+	rec := putTemplate(t, env, resetConfirm)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reset PUT status=%d body=%s", rec.Code, rec.Body)
+	}
+	var got banAppealTemplateResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.ConfirmHTML != "" {
+		t.Errorf("confirmHtml not reset: %q", got.ConfirmHTML)
+	}
+	if got.FormHTML != validBanAppealTemplate {
+		t.Errorf("form was wiped by a confirmation reset: %q", got.FormHTML)
+	}
+}
+
+// TestG_preview_target_confirm — preview with target="confirm" renders the
+// confirmation page (built-in wording for an empty template), not the form.
+func TestG_preview_target_confirm(t *testing.T) {
+	env := newTestEnv(t, false)
+	body := `{"confirmHtml":"","successMessage":"Bespoke thank-you","target":"confirm"}`
+	req := httptest.NewRequest(http.MethodPost, tmplPreviewPath, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	env.router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("preview status=%d body=%s", rec.Code, rec.Body)
+	}
+	var out banAppealTemplatePreviewResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !strings.Contains(out.HTML, "Appeal received") || !strings.Contains(out.HTML, "Bespoke thank-you") {
+		t.Errorf("confirm preview did not render the confirmation page:\n%s", out.HTML)
+	}
+	if strings.Contains(out.HTML, "name=\"challenge\"") {
+		t.Errorf("confirm preview leaked the form:\n%s", out.HTML)
 	}
 }
 

@@ -50,6 +50,28 @@ var requiredPlaceholders = []string{
 	PlaceholderActionURL,
 }
 
+// Form field names the POST handler reads from the submitted form
+// (serveSubmit: r.PostForm.Get). A custom template supplies VALUES via
+// placeholders, not these names, so it MUST name its inputs with exactly these
+// strings or every appeal silently breaks (bad captcha / lost message). The
+// handler and the save-time validator both reference these constants, and
+// TestG_required_field_names_pinned pins them to the wire contract.
+const (
+	FieldChallenge = "challenge"
+	FieldAnswer    = "answer"
+	FieldMessage   = "message"
+)
+
+// requiredFieldNames is the set a non-empty custom template must carry as input
+// name= attributes (mirror of requiredPlaceholders, for the field-name check).
+var requiredFieldNames = []string{FieldChallenge, FieldAnswer, FieldMessage}
+
+// fieldNameRE builds a quote-flexible matcher for name="<field>" (single, double
+// or unquoted), case-insensitive, used by ValidateTemplateHTML.
+func fieldNameRE(field string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)\bname\s*=\s*["']?` + regexp.QuoteMeta(field) + `\b`)
+}
+
 // formMethodPostRE matches a <form ... method="post" ...> opening tag
 // (case-insensitive, quote-flexible). The custom template must POST.
 var formMethodPostRE = regexp.MustCompile(`(?i)<form[^>]*\bmethod\s*=\s*["']?post\b`)
@@ -72,6 +94,15 @@ func ValidateTemplateHTML(formHTML string) error {
 	if !formMethodPostRE.MatchString(formHTML) {
 		return fmt.Errorf(`ban-appeal template: requires a form with method="post"`)
 	}
+	// Field names: placeholders supply values, not names. Without the exact
+	// input names the handler reads, the form passes validation but breaks
+	// every appeal. The error names the missing field so the operator can fix
+	// it (mirror of the placeholder message).
+	for _, field := range requiredFieldNames {
+		if !fieldNameRE(field).MatchString(formHTML) {
+			return fmt.Errorf(`ban-appeal template: missing required form field name="%s"`, field)
+		}
+	}
 	return nil
 }
 
@@ -81,6 +112,9 @@ func ValidateTemplateHTML(formHTML string) error {
 type BanAppealTemplate struct {
 	// FormHTML is the operator form-page template. Empty → built-in form.
 	FormHTML string
+	// ConfirmHTML is the operator confirmation-page template. Empty → built-in
+	// confirmPage (#403 follow-up).
+	ConfirmHTML string
 	// SuccessMessage is the operator confirmation text (empty → built-in
 	// wording). Rendered HTML-escaped.
 	SuccessMessage string
@@ -140,6 +174,37 @@ func renderForm(tpl BanAppealTemplate, a, b int, token, note, host, path string)
 		PlaceholderSuccessMessage, html.EscapeString(tpl.SuccessMessage),
 	)
 	return sanitizeFormHTML(repl.Replace(tpl.FormHTML))
+}
+
+// renderConfirm renders the confirmation page shown after a successful
+// submission (#403 follow-up). Empty ConfirmHTML → the built-in
+// confirmPage(SuccessMessage) unchanged (byte-identical fallback, D-C2). A
+// custom template substitutes the three confirmation placeholders (each value
+// HTML-escaped) and is sanitized through the SAME banAppealSanitizer the form
+// uses — so what the operator previews is byte-for-byte what a visitor gets,
+// and a hostile template cannot smuggle a script onto the public surface.
+//
+// Allowed confirmation placeholders: success_message, request.host,
+// request.path. The CAPTCHA/action tokens are not meaningful here (the appeal
+// is already submitted) and are left as literal text if present.
+func renderConfirm(tpl BanAppealTemplate, host, path string) string {
+	if tpl.ConfirmHTML == "" {
+		return confirmPage(tpl.SuccessMessage)
+	}
+	repl := strings.NewReplacer(
+		PlaceholderSuccessMessage, html.EscapeString(tpl.SuccessMessage),
+		PlaceholderRequestHost, html.EscapeString(host),
+		PlaceholderRequestPath, html.EscapeString(path),
+	)
+	return sanitizeFormHTML(repl.Replace(tpl.ConfirmHTML))
+}
+
+// RenderConfirmPreview renders a candidate confirmation template through the
+// EXACT same pipeline the live POST handler uses (renderConfirm), with the
+// fixed sample host/path. An empty template previews the built-in confirmPage
+// with the configured SuccessMessage. Mirror of RenderPreview.
+func RenderConfirmPreview(tpl BanAppealTemplate) string {
+	return renderConfirm(tpl, previewRequestHost, previewRequestPath)
 }
 
 // Preview sample values (#403 P2). These are INVARIANTS: RenderPreview
