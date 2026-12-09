@@ -12,6 +12,18 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+### Added
+
+- **Ban-appeal `{arenet.ban-appeal.error_message}` placeholder (#413)** — a
+  custom ban-appeal form template can now show the inline failure note a visitor
+  sees when a CAPTCHA retry is needed, via a new optional placeholder. It is
+  never required, HTML-escaped at substitution, and empty on the first display
+  (so a template adopting it stays byte-identical to v2.90.0). The built-in form
+  already showed this note; custom templates previously dropped it. The editor's
+  Variables panel offers it as an 8th chip with a sample value, and the preview
+  renders a sample error for a custom template so operators can see where it
+  lands.
+
 ## [2.90.0] - 2026-12-09
 
 ### Added
