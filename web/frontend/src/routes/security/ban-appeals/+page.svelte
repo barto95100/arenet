@@ -400,14 +400,6 @@
 						{#snippet hint()}
 							{tl('banAppeals.template.hint')}
 							{tl('banAppeals.template.fieldNamesHint')}
-							<a
-								href="https://github.com/barto95100/arenet/issues/413"
-								target="_blank"
-								rel="noopener noreferrer"
-								class="underline"
-							>
-								{tl('banAppeals.template.hintErrorMessageLink')}
-							</a>
 						{/snippet}
 					</TemplateEditorPane>
 				{:else}

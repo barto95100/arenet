@@ -102,16 +102,18 @@ export const BAN_APPEAL_REQUIRED_PLACEHOLDERS = [
 ] as const;
 
 /**
- * The fixed set of 7 placeholders (P1 D4) the Variables panel offers for
- * click-to-insert. `{arenet.ban-appeal.error_message}` is DELIBERATELY
- * absent (#413) — a failed CAPTCHA re-renders the form with no explanation
- * until that lands. Mirror of internal/banappeal/template.go Placeholder*.
+ * The fixed set of 8 placeholders the Variables panel offers for
+ * click-to-insert. `{arenet.ban-appeal.error_message}` (#413) is optional: it
+ * resolves to a short inline failure note on a CAPTCHA retry (empty on the
+ * first display), giving a custom template the inline feedback the built-in
+ * form already shows. Mirror of internal/banappeal/template.go Placeholder*.
  */
 export const BAN_APPEAL_PLACEHOLDERS: PlaceholderDef[] = [
 	{ token: '{arenet.ban-appeal.captcha_token}', label: 'CAPTCHA token — hidden input value (required)', example: '' },
 	{ token: '{arenet.ban-appeal.captcha_question}', label: 'CAPTCHA question to display (required)', example: '3 + 4' },
 	{ token: '{arenet.ban-appeal.action_url}', label: 'Form action URL (required)', example: '/_arenet/ban-appeal' },
 	{ token: '{arenet.ban-appeal.message_maxlen}', label: 'Max length of the appeal message', example: '500' },
+	{ token: '{arenet.ban-appeal.error_message}', label: 'Inline error on a failed CAPTCHA (empty on first display)', example: 'The verification answer was incorrect. Please try again.' },
 	{ token: '{arenet.ban-appeal.success_message}', label: 'Confirmation message after submit', example: '' },
 	{ token: '{arenet.request.host}', label: 'Requested host (HTML-safe)', example: 'example.com' },
 	{ token: '{arenet.request.path}', label: 'Requested path (HTML-safe)', example: '/' }
