@@ -27,6 +27,7 @@ import (
 const previewEchoTemplate = `<form method="post" action="{arenet.ban-appeal.action_url}">` +
 	`<p>host={arenet.request.host} path={arenet.request.path} ` +
 	`q={arenet.ban-appeal.captcha_question} max={arenet.ban-appeal.message_maxlen}</p>` +
+	`<p>err={arenet.ban-appeal.error_message}</p>` +
 	`<input type="hidden" name="challenge" value="{arenet.ban-appeal.captcha_token}">` +
 	`<button type="submit">Send</button></form>`
 
@@ -54,6 +55,9 @@ func TestG_preview_sample_values_invariant(t *testing.T) {
 		"max=500",                      // maxMessageChars (single source)
 		`value="PREVIEW"`,              // previewCaptchaToken
 		`action="/_arenet/ban-appeal"`, // MountPath
+		// previewErrorMessage — a custom template previews a non-empty sample
+		// error so the operator sees where error_message lands (#413).
+		"err=The verification answer was incorrect. Please try again.",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("preview missing sample value %q\nfull output:\n%s", want, out)
