@@ -12,6 +12,24 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+### Added
+
+- **Ban-appeal customizable confirmation page (#403 follow-up)** — operators can
+  now customize the page a visitor sees after submitting an appeal, alongside
+  the form template, under **Security → Ban Appeals → Custom form**
+  (Confirmation page sub-tab). It renders through the same server-side sanitize
+  pipeline as the form (empty → the built-in confirmation, byte-identical), with
+  `{arenet.ban-appeal.success_message}`, `{arenet.request.host}` and
+  `{arenet.request.path}` resolved HTML-escaped. The confirmation template rides
+  backup/restore/export with the form template. Inline `<svg>` is stripped by
+  the sanitizer, so the editor hint directs operators to put animations and
+  modern CSS in a `<style>` block.
+- **Ban-appeal custom-form field-name validation** — the form template is now
+  rejected at save time unless its inputs are named `challenge`, `answer` and
+  `message` (the names the submission handler reads), with an inline error
+  naming the missing field. Previously a template with the right placeholders
+  but wrong field names passed validation and then broke every appeal.
+
 ### Fixed
 
 - **Ban-appeal template editor preview was too small and scrolled away** — the
