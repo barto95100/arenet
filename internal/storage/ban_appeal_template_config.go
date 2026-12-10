@@ -50,7 +50,19 @@ type BanAppealTemplateConfig struct {
 	// here). Empty → the built-in confirmation wording stands. Also the value
 	// the {arenet.ban-appeal.success_message} placeholder resolves to.
 	SuccessMessage string `json:"successMessage,omitempty"`
+	// Language selects the language of the BUILT-IN pages (form, confirmation,
+	// neutral and resolve pages) and of the localized inline error note (#422).
+	// "" or "en" → English (unchanged default); "fr" → French. It does NOT
+	// affect a custom FormHTML/ConfirmHTML template, whose wording the operator
+	// owns. Empty is kept as the zero value so an untouched install stays
+	// byte-identical. Validated against BanAppealLanguages.
+	Language string `json:"language,omitempty"`
 }
+
+// BanAppealLanguages is the set of accepted Language values ("" means the
+// English default). The built-in string catalog lives in internal/banappeal;
+// storage only gate-keeps the value so the bucket never holds an unknown code.
+var BanAppealLanguages = map[string]bool{"": true, "en": true, "fr": true}
 
 // banAppealTemplateKey is the fixed single-row key in
 // bucketBanAppealTemplate (same singleton convention as maintenancePageKey).
@@ -78,6 +90,9 @@ func (c BanAppealTemplateConfig) validate() error {
 	}
 	if n := len([]rune(c.SuccessMessage)); n > MaxBanAppealSuccessMessageChars {
 		return fmt.Errorf("ban-appeal template: successMessage exceeds %d characters", MaxBanAppealSuccessMessageChars)
+	}
+	if !BanAppealLanguages[c.Language] {
+		return fmt.Errorf("ban-appeal template: unsupported language %q", c.Language)
 	}
 	return nil
 }

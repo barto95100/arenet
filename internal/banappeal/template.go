@@ -136,6 +136,10 @@ type BanAppealTemplate struct {
 	// SuccessMessage is the operator confirmation text (empty → built-in
 	// wording). Rendered HTML-escaped.
 	SuccessMessage string
+	// Language selects the built-in pages' language and the localized inline
+	// error note (#422): "" or "en" → English, "fr" → French. It has no effect
+	// on a custom FormHTML/ConfirmHTML, whose wording the operator owns.
+	Language string
 }
 
 // TemplateProvider returns the current template snapshot. It is a seam so the

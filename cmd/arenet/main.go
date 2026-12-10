@@ -1540,7 +1540,7 @@ func run(ctx context.Context, logger *slog.Logger, cfg *appconfig.Config) (retEr
 			logger.Warn("ban-appeal: template load failed, serving built-in", "err", err)
 			return banappeal.BanAppealTemplate{}
 		}
-		return banappeal.BanAppealTemplate{FormHTML: c.FormHTML, ConfirmHTML: c.ConfirmHTML, SuccessMessage: c.SuccessMessage}
+		return banappeal.BanAppealTemplate{FormHTML: c.FormHTML, ConfirmHTML: c.ConfirmHTML, SuccessMessage: c.SuccessMessage, Language: c.Language}
 	})
 
 	// Generate setup token if the users bucket is empty. The token
