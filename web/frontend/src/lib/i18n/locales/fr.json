@@ -2796,6 +2796,12 @@
 		"tabAppeals": "Appels",
 		"template": {
 			"tabTitle": "Formulaire personnalisé",
+			"languageLabel": "Langue des pages intégrées",
+			"languageEn": "Anglais",
+			"languageFr": "Français",
+			"languageApply": "Appliquer la langue",
+			"languageHint": "Langue des pages intégrées : formulaire, confirmation, erreurs et pages de décision de l'opérateur. Sans effet sur un modèle personnalisé, dont vous maîtrisez la formulation.",
+			"languageSaved": "Langue des pages intégrées enregistrée.",
 			"editorLabel": "Modèle HTML du formulaire",
 			"editorPlaceholder": "Laisser vide pour utiliser le formulaire intégré…",
 			"subNav": "Quel modèle éditer",

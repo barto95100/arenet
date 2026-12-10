@@ -54,8 +54,8 @@ beforeEach(() => {
 	api.listBanAppeals.mockResolvedValue([]);
 	api.previewBanAppealTemplate.mockResolvedValue('<h1>preview</h1>');
 	api.previewBanAppealConfirm.mockResolvedValue('<h1>Appeal received</h1>');
-	api.getBanAppealTemplate.mockResolvedValue({ formHtml: '', confirmHtml: '', successMessage: '', isDefault: true });
-	api.putBanAppealTemplate.mockResolvedValue({ formHtml: '', confirmHtml: '', successMessage: '', isDefault: true });
+	api.getBanAppealTemplate.mockResolvedValue({ formHtml: '', confirmHtml: '', successMessage: '', language: 'en', isDefault: true });
+	api.putBanAppealTemplate.mockResolvedValue({ formHtml: '', confirmHtml: '', successMessage: '', language: 'en', isDefault: true });
 });
 
 async function openTemplateTab() {
@@ -149,7 +149,7 @@ describe('/security/ban-appeals — custom form editor', () => {
 		const confirmBtn = screen.getAllByRole('button', { name: /Revert to built-in/ }).pop();
 		await fireEvent.click(confirmBtn!);
 		// Form reset: formHtml="", but confirmHtml and successMessage preserved.
-		await waitFor(() => expect(api.putBanAppealTemplate).toHaveBeenCalledWith('', '<p>C</p>', 'x'));
+		await waitFor(() => expect(api.putBanAppealTemplate).toHaveBeenCalledWith('', '<p>C</p>', 'x', 'en'));
 	});
 
 	// G6b — editing the confirmation pane previews via the confirm endpoint,
@@ -172,7 +172,7 @@ describe('/security/ban-appeals — custom form editor', () => {
 		const confirmBtn = screen.getAllByRole('button', { name: /Revert to built-in/ }).pop();
 		await fireEvent.click(confirmBtn!);
 		// confirmHtml reset to "", but the form template is preserved.
-		await waitFor(() => expect(api.putBanAppealTemplate).toHaveBeenCalledWith(VALID_TPL, '', 'x'));
+		await waitFor(() => expect(api.putBanAppealTemplate).toHaveBeenCalledWith(VALID_TPL, '', 'x', 'en'));
 	});
 
 	// G7 — the preview always goes through the server (sanitize parity):
