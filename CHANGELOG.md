@@ -12,6 +12,16 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+### Security
+
+- **Strict base64 decoding of ban-appeal tokens (#425)** — `Verify` now decodes
+  the signed payload and the signature with `base64.RawURLEncoding.Strict()`,
+  rejecting non-canonical encodings (trailing padding bits set) that decode to
+  the same bytes. This closes a token-string malleability behind the HMAC
+  check; its practical impact was already nil because the signed resolve link
+  is single-use by appeal state, not by token string. A legitimately signed
+  token is never rejected — `Sign` always emits canonical encoding.
+
 ## [2.92.0] - 2026-12-10
 
 ### Added
