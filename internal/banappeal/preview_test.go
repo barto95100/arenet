@@ -37,7 +37,7 @@ const previewEchoTemplate = `<form method="post" action="{arenet.ban-appeal.acti
 // Proves the preview of "no custom template" shows the real built-in.
 func TestG_preview_empty_is_builtin(t *testing.T) {
 	got := RenderPreview(BanAppealTemplate{})
-	want := formPage(previewCaptchaA, previewCaptchaB, previewCaptchaToken, "", "")
+	want := formPage("en", previewCaptchaA, previewCaptchaB, previewCaptchaToken, "", "")
 	if got != want {
 		t.Errorf("RenderPreview(empty) != built-in formPage with sample values\n got=%q\nwant=%q", got, want)
 	}

@@ -27,7 +27,7 @@ import (
 func TestG_confirm_empty_is_builtin(t *testing.T) {
 	for _, msg := range []string{"", "Thanks, we will review it."} {
 		got := renderConfirm(BanAppealTemplate{SuccessMessage: msg}, "example.com", "/")
-		want := confirmPage(msg)
+		want := confirmPage("en", msg)
 		if got != want {
 			t.Errorf("renderConfirm(empty confirmHTML, msg=%q) != confirmPage(msg)\n got=%q\nwant=%q", msg, got, want)
 		}
@@ -60,7 +60,7 @@ func TestG_confirm_custom_substitutes_escaped(t *testing.T) {
 // sees the real fallback).
 func TestG_confirm_preview_empty_is_builtin(t *testing.T) {
 	got := RenderConfirmPreview(BanAppealTemplate{SuccessMessage: "Thanks"})
-	want := confirmPage("Thanks")
+	want := confirmPage("en", "Thanks")
 	if got != want {
 		t.Errorf("RenderConfirmPreview(empty) != confirmPage(sample)\n got=%q\nwant=%q", got, want)
 	}

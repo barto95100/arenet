@@ -53,19 +53,19 @@ func assertGolden(t *testing.T, name, body, want string) {
 }
 
 func TestG_builtin_confirm_golden(t *testing.T) {
-	assertGolden(t, "confirmPage(\"\")", confirmPage(""), builtinConfirmGoldenSHA256)
+	assertGolden(t, "confirmPage(\"\")", confirmPage("en", ""), builtinConfirmGoldenSHA256)
 }
 
 func TestG_builtin_neutral_golden(t *testing.T) {
-	assertGolden(t, "neutralPage", neutralPage(neutralGoldenSample), builtinNeutralGoldenSHA256)
+	assertGolden(t, "neutralPage", neutralPage("en", neutralGoldenSample), builtinNeutralGoldenSHA256)
 }
 
 func TestG_resolve_confirm_golden(t *testing.T) {
-	assertGolden(t, "resolveConfirmPage(approve)", resolveConfirmPage(ActionApprove, "203.0.113.5", "TESTTOKEN"), resolveConfirmApproveGoldenSHA256)
-	assertGolden(t, "resolveConfirmPage(reject)", resolveConfirmPage(ActionReject, "203.0.113.5", "TESTTOKEN"), resolveConfirmRejectGoldenSHA256)
+	assertGolden(t, "resolveConfirmPage(approve)", resolveConfirmPage("en", ActionApprove, "203.0.113.5", "TESTTOKEN"), resolveConfirmApproveGoldenSHA256)
+	assertGolden(t, "resolveConfirmPage(reject)", resolveConfirmPage("en", ActionReject, "203.0.113.5", "TESTTOKEN"), resolveConfirmRejectGoldenSHA256)
 }
 
 func TestG_resolve_result_golden(t *testing.T) {
-	assertGolden(t, "resolveResultPage(approved)", resolveResultPage(true, "203.0.113.5", 2, ""), resolveResultApprovedGoldenSHA256)
-	assertGolden(t, "resolveResultPage(rejected)", resolveResultPage(false, "203.0.113.5", 0, ""), resolveResultRejectedGoldenSHA256)
+	assertGolden(t, "resolveResultPage(approved)", resolveResultPage("en", true, "203.0.113.5", 2, ""), resolveResultApprovedGoldenSHA256)
+	assertGolden(t, "resolveResultPage(rejected)", resolveResultPage("en", false, "203.0.113.5", 0, ""), resolveResultRejectedGoldenSHA256)
 }

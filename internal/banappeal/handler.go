@@ -115,21 +115,26 @@ func (Handler) CaddyModule() caddy.ModuleInfo {
 // all input itself.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, _ caddyhttp.Handler) error {
 	setNoStore(w)
+	// Resolve the template ONCE per request: it carries the built-in language
+	// (#422) and the custom template, and is read through the rate-limited seam.
+	tpl := currentTemplate()
+	lang := normalizeLang(tpl.Language)
+	s := catalog(lang)
 	store := GlobalStore()
 	if store == nil {
-		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
+		writeNeutral(w, http.StatusServiceUnavailable, lang, s.svcUnavailable)
 		return nil
 	}
 	ip := resolveClientIP(r)
 
 	switch r.Method {
 	case http.MethodGet:
-		return h.serveForm(w, r, ip, store)
+		return h.serveForm(w, r, ip, store, tpl, lang)
 	case http.MethodPost:
-		return h.serveSubmit(w, r, ip, store)
+		return h.serveSubmit(w, r, ip, store, tpl, lang)
 	default:
 		w.Header().Set("Allow", "GET, POST")
-		writeNeutral(w, http.StatusMethodNotAllowed, "Method not allowed.")
+		writeNeutral(w, http.StatusMethodNotAllowed, lang, s.methodNotAllowed)
 		return nil
 	}
 }
@@ -137,17 +142,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, _ caddyhttp.
 // serveForm renders the generic appeal form with a fresh signed CAPTCHA
 // challenge. It performs NO ban lookup — the form is identical whether or
 // not the IP is banned, so the page is not an oracle for ban status.
-func (h *Handler) serveForm(w http.ResponseWriter, r *http.Request, ip string, store *Store) error {
+func (h *Handler) serveForm(w http.ResponseWriter, r *http.Request, ip string, store *Store, tpl BanAppealTemplate, lang string) error {
+	s := catalog(lang)
 	if !getLimiter.allow(ip) {
 		slog.Warn("ban-appeal: rate limit triggered", slog.String("client_ip", ip), slog.String("phase", "get"))
-		writeNeutral(w, http.StatusTooManyRequests, "Too many requests. Please wait a few minutes and try again.")
+		writeNeutral(w, http.StatusTooManyRequests, lang, s.tooManyRequests)
 		return nil
 	}
 	a, err1 := randDigit()
 	b, err2 := randDigit()
 	salt, err3 := randSalt()
 	if err1 != nil || err2 != nil || err3 != nil {
-		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
+		writeNeutral(w, http.StatusServiceUnavailable, lang, s.svcUnavailable)
 		return nil
 	}
 	token, err := store.Sign(map[string]string{
@@ -156,10 +162,10 @@ func (h *Handler) serveForm(w http.ResponseWriter, r *http.Request, ip string, s
 		"salt": salt,
 	}, captchaTTL)
 	if err != nil {
-		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
+		writeNeutral(w, http.StatusServiceUnavailable, lang, s.svcUnavailable)
 		return nil
 	}
-	writeHTML(w, http.StatusOK, renderForm(currentTemplate(), a, b, token, "", "", r.Host, r.URL.Path))
+	writeHTML(w, http.StatusOK, renderForm(tpl, a, b, token, "", "", r.Host, r.URL.Path))
 	return nil
 }
 
@@ -170,18 +176,19 @@ func (h *Handler) serveForm(w http.ResponseWriter, r *http.Request, ip string, s
 // decision_id stays 0 in P2 by anti-IDOR design. The P3 unban resolves
 // active decisions dynamically against LAPI at approval time. NEVER populate
 // decision_id from a client-supplied identifier, even "for consistency".
-func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string, store *Store) error {
+func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string, store *Store, tpl BanAppealTemplate, lang string) error {
+	s := catalog(lang)
 	// Body cap FIRST (before parsing): a hostile client cannot make us buffer
 	// megabytes. MaxBytesReader makes ParseForm fail once the cap is exceeded.
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	if err := r.ParseForm(); err != nil {
 		slog.Warn("ban-appeal: submission body too large or malformed", slog.String("client_ip", ip))
-		writeNeutral(w, http.StatusBadRequest, "Your submission could not be processed.")
+		writeNeutral(w, http.StatusBadRequest, lang, s.submissionUnprocessable)
 		return nil
 	}
 	if !postLimiter.allow(ip) {
 		slog.Warn("ban-appeal: rate limit triggered", slog.String("client_ip", ip), slog.String("phase", "post"))
-		writeNeutral(w, http.StatusTooManyRequests, "Too many requests. Please wait a few minutes and try again.")
+		writeNeutral(w, http.StatusTooManyRequests, lang, s.tooManyRequests)
 		return nil
 	}
 
@@ -189,17 +196,17 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 	token := r.PostForm.Get(FieldChallenge)
 	claims, ok := store.Verify(token)
 	if !ok {
-		h.rejectForm(w, r, store, ip, "captcha_token", "The verification expired or was invalid. Please try again.")
+		h.rejectForm(w, r, store, ip, tpl, lang, "captcha_token", s.captchaExpired)
 		return nil
 	}
 	want, err := captchaExpected(claims)
 	if err != nil {
-		h.rejectForm(w, r, store, ip, "captcha_claims", "The verification was invalid. Please try again.")
+		h.rejectForm(w, r, store, ip, tpl, lang, "captcha_claims", s.captchaInvalid)
 		return nil
 	}
 	got, err := strconv.Atoi(strings.TrimSpace(r.PostForm.Get(FieldAnswer)))
 	if err != nil || got != want {
-		h.rejectForm(w, r, store, ip, "captcha_answer", "The verification answer was incorrect. Please try again.")
+		h.rejectForm(w, r, store, ip, tpl, lang, "captcha_answer", s.captchaWrong)
 		return nil
 	}
 
@@ -210,7 +217,7 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 	msg := r.PostForm.Get(FieldMessage)
 	if hasDisallowedControl(msg) {
 		slog.Info("ban-appeal: submission rejected", slog.String("client_ip", ip), slog.String("reason", "control_chars"))
-		writeNeutral(w, http.StatusBadRequest, "Your message contained characters that are not allowed. Please use plain text.")
+		writeNeutral(w, http.StatusBadRequest, lang, s.messageControlChars)
 		return nil
 	}
 	// Empty (or whitespace-only after trim) message is rejected AFTER the CAPTCHA
@@ -220,7 +227,7 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 	// note, and NOTHING persisted.
 	trimmed := strings.TrimSpace(msg)
 	if trimmed == "" {
-		h.rejectForm(w, r, store, ip, "message_empty", "Please enter a message.")
+		h.rejectForm(w, r, store, ip, tpl, lang, "message_empty", s.messageEmpty)
 		return nil
 	}
 	msg = truncateRunes(trimmed, maxMessageChars)
@@ -250,7 +257,7 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 			// (same successMessage), so not-banned is not an oracle (#404).
 			slog.Info("ban-appeal: submission from non-banned IP ignored",
 				slog.String("client_ip", ip))
-			writeHTML(w, http.StatusOK, renderConfirm(currentTemplate(), r.Host, r.URL.Path))
+			writeHTML(w, http.StatusOK, renderConfirm(tpl, r.Host, r.URL.Path))
 			return nil
 		default:
 			scenario = sc
@@ -263,11 +270,11 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 		Message:    msg,
 	}); err != nil {
 		slog.Error("ban-appeal: failed to persist appeal", slog.String("client_ip", ip), slog.String("err", err.Error()))
-		writeNeutral(w, http.StatusServiceUnavailable, "Your appeal could not be saved. Please try again later.")
+		writeNeutral(w, http.StatusServiceUnavailable, lang, s.saveFailed)
 		return nil
 	}
 	slog.Info("ban-appeal: appeal submitted", slog.String("client_ip", ip), slog.String("scenario", scenario))
-	writeHTML(w, http.StatusOK, renderConfirm(currentTemplate(), r.Host, r.URL.Path))
+	writeHTML(w, http.StatusOK, renderConfirm(tpl, r.Host, r.URL.Path))
 	return nil
 }
 
@@ -275,25 +282,26 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 // so a failed CAPTCHA can be retried. Status 200 keeps the page
 // non-oracular (no distinct status to probe for a CAPTCHA miss). It logs the
 // reason at INFO for operator visibility (expected user error, not abuse).
-func (h *Handler) rejectForm(w http.ResponseWriter, r *http.Request, store *Store, ip, reason, note string) {
+func (h *Handler) rejectForm(w http.ResponseWriter, r *http.Request, store *Store, ip string, tpl BanAppealTemplate, lang, reason, note string) {
 	slog.Info("ban-appeal: submission rejected", slog.String("client_ip", ip), slog.String("reason", reason))
+	s := catalog(lang)
 	a, err1 := randDigit()
 	b, err2 := randDigit()
 	salt, err3 := randSalt()
 	if err1 != nil || err2 != nil || err3 != nil {
-		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
+		writeNeutral(w, http.StatusServiceUnavailable, lang, s.svcUnavailable)
 		return
 	}
 	token, err := store.Sign(map[string]string{"a": strconv.Itoa(a), "b": strconv.Itoa(b), "salt": salt}, captchaTTL)
 	if err != nil {
-		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
+		writeNeutral(w, http.StatusServiceUnavailable, lang, s.svcUnavailable)
 		return
 	}
 	// Echo the visitor's own message back so a reject (CAPTCHA miss or empty
 	// message) does not lose their text (#420). Only the message field is echoed,
 	// never the CAPTCHA answer/token. It is HTML-escaped at render time.
 	prefill := prefillMessage(r.PostForm.Get(FieldMessage))
-	writeHTML(w, http.StatusOK, renderForm(currentTemplate(), a, b, token, note, prefill, r.Host, r.URL.Path))
+	writeHTML(w, http.StatusOK, renderForm(tpl, a, b, token, note, prefill, r.Host, r.URL.Path))
 }
 
 // prefillMessage derives the value echoed back into the form after a reject,
@@ -489,8 +497,8 @@ func writeHTML(w http.ResponseWriter, status int, body string) {
 	_, _ = w.Write([]byte(body))
 }
 
-func writeNeutral(w http.ResponseWriter, status int, msg string) {
-	writeHTML(w, status, neutralPage(msg))
+func writeNeutral(w http.ResponseWriter, status int, lang, msg string) {
+	writeHTML(w, status, neutralPage(lang, msg))
 }
 
 // Interface guard: Handler is a Caddy HTTP middleware.
@@ -498,53 +506,66 @@ var _ caddyhttp.MiddlewareHandler = (*Handler)(nil)
 
 // --- pages (self-contained, no JS, no external assets) ---------------------
 
-func formPage(a, b int, token, note, messageValue string) string {
+// formPage renders the built-in form in the given language (#422). Catalogue
+// strings are trusted static content embedded as-is (so "en" stays byte-
+// identical and "fr" reads cleanly); only the dynamic values (the echoed
+// visitor message, the CAPTCHA token, the mount path) are HTML-escaped. The
+// localized inline note is a catalogue string too, embedded directly.
+func formPage(lang string, a, b int, token, note, messageValue string) string {
+	s := catalog(lang)
 	noteHTML := ""
 	if note != "" {
-		noteHTML = `<p class="note">` + html.EscapeString(note) + `</p>`
+		noteHTML = `<p class="note">` + note + `</p>`
 	}
-	return pageShell("Appeal a restriction", fmt.Sprintf(`
-    <h1>Appeal a restriction</h1>
-    <p>If you believe access was restricted in error, you may submit a short
-       message for review. Your network address is recorded automatically.</p>
+	verif := fmt.Sprintf(s.formLabelVerification, a, b)
+	return pageShell(lang, s.formTitle, fmt.Sprintf(`
+    <h1>%s</h1>
+    <p>%s</p>
     %s
     <form method="post" action="%s" accept-charset="utf-8">
-      <label for="message">Your message</label>
+      <label for="message">%s</label>
       <textarea id="message" name="message" rows="5" maxlength="%d" required
-                placeholder="Explain briefly why you believe this was a mistake.">%s</textarea>
-      <label for="answer">Verification: what is %d + %d?</label>
+                placeholder="%s">%s</textarea>
+      <label for="answer">%s</label>
       <input id="answer" name="answer" type="text" inputmode="numeric"
              autocomplete="off" required>
       <input type="hidden" name="challenge" value="%s">
-      <button type="submit">Submit appeal</button>
+      <button type="submit">%s</button>
     </form>`,
-		noteHTML, html.EscapeString(MountPath), maxMessageChars, html.EscapeString(messageValue), a, b, html.EscapeString(token)))
+		s.formTitle, s.formIntro, noteHTML, html.EscapeString(MountPath),
+		s.formLabelMessage, maxMessageChars, s.formPlaceholder,
+		html.EscapeString(messageValue), verif, html.EscapeString(token), s.formButton))
 }
 
-// confirmPage renders the post-submission confirmation. An empty
-// successMessage reproduces the built-in wording byte-identically; a non-empty
-// one is HTML-escaped and shown in its place. The same confirmPage output is
-// returned for a real persist AND a #404 not-banned drop, so the two stay
-// indistinguishable.
-func confirmPage(successMessage string) string {
-	msg := "Your appeal has been recorded and will be reviewed. You may close this page."
+// confirmPage renders the post-submission confirmation in the given language.
+// An empty successMessage reproduces the built-in wording; a non-empty one is
+// HTML-escaped (operator text) and shown in its place. The same confirmPage
+// output is returned for a real persist AND a #404 not-banned drop, so the two
+// stay indistinguishable.
+func confirmPage(lang, successMessage string) string {
+	s := catalog(lang)
+	msg := s.confirmDefaultMsg
 	if successMessage != "" {
 		msg = html.EscapeString(successMessage)
 	}
-	return pageShell("Appeal received", `
-    <h1>Appeal received</h1>
+	return pageShell(lang, s.confirmTitle, `
+    <h1>`+s.confirmTitle+`</h1>
     <p>`+msg+`</p>`)
 }
 
-func neutralPage(msg string) string {
-	return pageShell("Appeal a restriction", `
-    <h1>Appeal a restriction</h1>
-    <p>`+html.EscapeString(msg)+`</p>`)
+// neutralPage wraps a localized message in the shell. msg MUST be a trusted,
+// localized catalogue string (never user input) — it is embedded as-is so a
+// French apostrophe is not mangled; the built-in never routes user data here.
+func neutralPage(lang, msg string) string {
+	s := catalog(lang)
+	return pageShell(lang, s.formTitle, `
+    <h1>`+s.formTitle+`</h1>
+    <p>`+msg+`</p>`)
 }
 
-func pageShell(title, inner string) string {
+func pageShell(lang, title, inner string) string {
 	return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="` + catalog(lang).htmlLang + `"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>` + html.EscapeString(title) + `</title>
 <style>

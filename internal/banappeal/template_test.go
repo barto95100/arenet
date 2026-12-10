@@ -53,7 +53,7 @@ func TestG_fallback_byte_identical_when_unset(t *testing.T) {
 	// The empty-template render path must reproduce the built-in formPage
 	// output exactly, and match the pinned golden for fixed inputs.
 	got := renderForm(BanAppealTemplate{}, 3, 4, "TESTTOKEN", "", "", "host.example", "/p")
-	want := formPage(3, 4, "TESTTOKEN", "", "")
+	want := formPage("en", 3, 4, "TESTTOKEN", "", "")
 	if got != want {
 		t.Fatalf("empty-template render diverged from built-in formPage")
 	}
@@ -150,7 +150,7 @@ func TestG_success_message_resolves_in_form_placeholder(t *testing.T) {
 }
 
 func TestG_success_message_escaped_in_confirm_page(t *testing.T) {
-	out := confirmPage(`<script>alert(1)</script>`)
+	out := confirmPage("en", `<script>alert(1)</script>`)
 	if strings.Contains(out, "<script>alert(1)</script>") {
 		t.Fatalf("success message not escaped on confirm page:\n%s", out)
 	}

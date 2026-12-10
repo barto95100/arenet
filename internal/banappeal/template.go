@@ -185,7 +185,7 @@ func currentTemplate() BanAppealTemplate {
 // inline feedback the built-in form has (which renderForm used to drop).
 func renderForm(tpl BanAppealTemplate, a, b int, token, note, messageValue, host, path string) string {
 	if tpl.FormHTML == "" {
-		return formPage(a, b, token, note, messageValue)
+		return formPage(normalizeLang(tpl.Language), a, b, token, note, messageValue)
 	}
 	repl := strings.NewReplacer(
 		PlaceholderRequestHost, html.EscapeString(host),
@@ -214,7 +214,7 @@ func renderForm(tpl BanAppealTemplate, a, b int, token, note, messageValue, host
 // is already submitted) and are left as literal text if present.
 func renderConfirm(tpl BanAppealTemplate, host, path string) string {
 	if tpl.ConfirmHTML == "" {
-		return confirmPage(tpl.SuccessMessage)
+		return confirmPage(normalizeLang(tpl.Language), tpl.SuccessMessage)
 	}
 	repl := strings.NewReplacer(
 		PlaceholderSuccessMessage, html.EscapeString(tpl.SuccessMessage),
@@ -275,7 +275,10 @@ func RenderPreview(tpl BanAppealTemplate) string {
 	note := ""
 	messageValue := ""
 	if tpl.FormHTML != "" {
-		note = previewErrorMessage
+		// The sample inline error follows the selected language (#422), so the
+		// operator previews the note in the language visitors will see. For "en"
+		// this is byte-identical to the previous fixed sample.
+		note = catalog(normalizeLang(tpl.Language)).captchaWrong
 		messageValue = previewMessageValue
 	}
 	return renderForm(tpl, previewCaptchaA, previewCaptchaB, previewCaptchaToken, note, messageValue, previewRequestHost, previewRequestPath)
