@@ -213,7 +213,17 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 		writeNeutral(w, http.StatusBadRequest, "Your message contained characters that are not allowed. Please use plain text.")
 		return nil
 	}
-	msg = truncateRunes(strings.TrimSpace(msg), maxMessageChars)
+	// Empty (or whitespace-only after trim) message is rejected AFTER the CAPTCHA
+	// (#421). Checking it before the CAPTCHA would turn the message into an oracle
+	// probed without solving the challenge. The reject uses the SAME non-oracular
+	// path as a CAPTCHA miss (rejectForm): status 200, a fresh challenge, an inline
+	// note, and NOTHING persisted.
+	trimmed := strings.TrimSpace(msg)
+	if trimmed == "" {
+		h.rejectForm(w, r, store, ip, "message_empty", "Please enter a message.")
+		return nil
+	}
+	msg = truncateRunes(trimmed, maxMessageChars)
 
 	// Identity is SERVER-DERIVED only. Any decision_id / scenario / ip fields
 	// in the request are ignored (anti-IDOR, G_no_client_supplied_identifier).
@@ -475,7 +485,7 @@ func formPage(a, b int, token, note string) string {
     %s
     <form method="post" action="%s" accept-charset="utf-8">
       <label for="message">Your message</label>
-      <textarea id="message" name="message" rows="5" maxlength="%d"
+      <textarea id="message" name="message" rows="5" maxlength="%d" required
                 placeholder="Explain briefly why you believe this was a mistake."></textarea>
       <label for="answer">Verification: what is %d + %d?</label>
       <input id="answer" name="answer" type="text" inputmode="numeric"
