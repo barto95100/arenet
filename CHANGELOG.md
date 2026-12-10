@@ -12,6 +12,18 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+### Added
+
+- **Ban-appeal built-in pages language (#422)** — a new instance-level setting
+  selects the language of the *built-in* ban-appeal pages — the appeal form, the
+  confirmation, the neutral error pages and the operator decision (resolve)
+  pages — between English (the default) and French. It is set from
+  Security → Ban appeals, carried in the ban-appeal template config, the
+  `GET`/`PUT /api/security/ban-appeals/template` payload and the backup. A custom
+  template is unaffected: the operator still owns its wording. English stays the
+  default and renders byte-for-byte identically to v2.92.0 — the built-in pages
+  are unchanged, only their language is now selectable.
+
 ### Security
 
 - **Strict base64 decoding of ban-appeal tokens (#425)** — `Verify` now decodes
