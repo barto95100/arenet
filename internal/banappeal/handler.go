@@ -407,8 +407,49 @@ func setNoStore(w http.ResponseWriter) {
 	w.Header().Set("Pragma", "no-cache")
 }
 
+// Security headers posted on EVERY HTML response of the appeal + resolve
+// handlers (both route through writeHTML). The template is admin-authored but
+// served on the PUBLIC surface reachable by a banned IP, so the sanitizer is
+// the primary barrier; these headers are defence-in-depth behind it.
+//
+// The CSP is deliberately tight. No script-src: scripts stay forbidden (the
+// sanitizer strips them, the CSP would block any that slipped through).
+// style-src 'unsafe-inline' allows the <style> block operators use.
+// img-src admits a same-origin / data: / https logo (the assumed compromise so
+// a logo may be hosted elsewhere — NOT widened further; an operator who wants
+// to avoid 'https:' can inline the logo as a data: URI). form-action 'self'
+// matches the relative same-origin POST the form and resolve pages use, and
+// holds behind Arenet-as-front-proxy (the page and its action share an origin).
+// base-uri 'none' + frame-ancestors 'none' block <base> hijacking and framing.
+//
+// KNOWN LIMITATION: default-src 'none' sets no font-src and style-src carries
+// only 'unsafe-inline', so a custom template that pulls an EXTERNAL web font
+// (@font-face/@import from a URL) is blocked — operators must use system fonts
+// or a data: URI font. The built-in pages and the documented example templates
+// use system fonts only, so nothing shipped is affected.
+const (
+	banAppealCSP = "default-src 'none'; style-src 'unsafe-inline'; " +
+		"img-src 'self' data: https:; form-action 'self'; " +
+		"base-uri 'none'; frame-ancestors 'none'"
+	banAppealFrameOptions  = "DENY"
+	banAppealContentTypeNO = "nosniff"
+	banAppealReferrer      = "no-referrer"
+)
+
+// setSecurityHeaders posts the defence-in-depth headers. Called from writeHTML
+// so no response path (form, confirmation, neutral error, resolve pages) can
+// forget them. Must run before WriteHeader.
+func setSecurityHeaders(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", banAppealCSP)
+	h.Set("X-Frame-Options", banAppealFrameOptions)
+	h.Set("X-Content-Type-Options", banAppealContentTypeNO)
+	h.Set("Referrer-Policy", banAppealReferrer)
+}
+
 func writeHTML(w http.ResponseWriter, status int, body string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	setSecurityHeaders(w)
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(body))
 }
