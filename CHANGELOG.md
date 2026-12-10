@@ -12,6 +12,28 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+### Added
+
+- **Ban-appeal rejects an empty message (#421)** — a blank or whitespace-only
+  appeal message is no longer persisted. It is rejected after the CAPTCHA via
+  the same non-oracular re-render as a CAPTCHA miss (status 200, a fresh
+  challenge, the inline note "Please enter a message.", nothing stored). The
+  built-in form's message field also gains a client-side `required` attribute;
+  the server validation stays authoritative. Note: the `ban_appeal` alerting
+  source counts persisted appeals, so empty submissions — previously stored and
+  counted — no longer contribute to that count; a threshold tuned to the old,
+  noise-inclusive volume may read lower.
+- **Ban-appeal keeps the visitor's message on a reject (#420)** — after a reject
+  (CAPTCHA miss or empty message) the form now pre-fills the message field with
+  the text the visitor typed, instead of clearing it. The built-in `<textarea>`
+  is filled automatically; a custom template can place the new optional
+  `{arenet.ban-appeal.message_value}` placeholder inside its `<textarea>`. The
+  echoed value is HTML-escaped, control-stripped (newlines and tabs kept),
+  trimmed and capped at the message length limit, and carries only the message
+  (never the CAPTCHA fields). It is empty on the first display, so a template
+  adopting it stays byte-identical to v2.91.0 on first render. The editor's
+  Variables panel offers it as a 9th chip.
+
 ## [2.91.0] - 2026-12-10
 
 ### Added

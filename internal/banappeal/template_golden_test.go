@@ -29,10 +29,10 @@ import (
 // (empty FormHTML) MUST reproduce this exact output, and the built-in itself
 // must not drift silently. A deliberate redesign of the built-in (P4) updates
 // this constant in the same commit; never bless it to turn a red test green.
-const builtinFormGoldenSHA256 = "a199b2774efc0727529e3cf19be6b7a29b29f3627e3bf799e856b332b97945c3"
+const builtinFormGoldenSHA256 = "bcb1c39c7d1a94ae45fff8754b843a46ec32fc825dda3f38eaed242253dfda91"
 
 func builtinFormGolden() string {
-	return formPage(3, 4, "TESTTOKEN", "")
+	return formPage(3, 4, "TESTTOKEN", "", "")
 }
 
 func TestG_builtin_form_golden(t *testing.T) {

@@ -2816,7 +2816,7 @@
 			"successMessageLabel": "Message de confirmation (texte brut)",
 			"successMessagePlaceholder": "Votre appel a été enregistré. Nous l'examinerons prochainement.",
 			"variablesPanelTitle": "Variables (cliquer pour insérer)",
-			"hint": "Ces 8 variables sont résolues côté serveur. Placez {arenet.ban-appeal.error_message} au-dessus du champ de vérification pour afficher une courte erreur inline quand un nouveau CAPTCHA est requis.",
+			"hint": "Ces 9 variables sont résolues côté serveur. Placez {arenet.ban-appeal.error_message} au-dessus du champ de vérification pour afficher une courte erreur inline en cas de rejet, et placez {arenet.ban-appeal.message_value} dans la zone de texte du message pour conserver le texte du visiteur après un rejet.",
 			"missingPlaceholders": "Le formulaire ne peut être enregistré tant qu'il ne contient pas tous les éléments requis :",
 			"missingMethodPost": "un <form> avec method=\"post\"",
 			"save": "Enregistrer le modèle",

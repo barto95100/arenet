@@ -159,7 +159,7 @@ func (h *Handler) serveForm(w http.ResponseWriter, r *http.Request, ip string, s
 		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
 		return nil
 	}
-	writeHTML(w, http.StatusOK, renderForm(currentTemplate(), a, b, token, "", r.Host, r.URL.Path))
+	writeHTML(w, http.StatusOK, renderForm(currentTemplate(), a, b, token, "", "", r.Host, r.URL.Path))
 	return nil
 }
 
@@ -213,7 +213,17 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 		writeNeutral(w, http.StatusBadRequest, "Your message contained characters that are not allowed. Please use plain text.")
 		return nil
 	}
-	msg = truncateRunes(strings.TrimSpace(msg), maxMessageChars)
+	// Empty (or whitespace-only after trim) message is rejected AFTER the CAPTCHA
+	// (#421). Checking it before the CAPTCHA would turn the message into an oracle
+	// probed without solving the challenge. The reject uses the SAME non-oracular
+	// path as a CAPTCHA miss (rejectForm): status 200, a fresh challenge, an inline
+	// note, and NOTHING persisted.
+	trimmed := strings.TrimSpace(msg)
+	if trimmed == "" {
+		h.rejectForm(w, r, store, ip, "message_empty", "Please enter a message.")
+		return nil
+	}
+	msg = truncateRunes(trimmed, maxMessageChars)
 
 	// Identity is SERVER-DERIVED only. Any decision_id / scenario / ip fields
 	// in the request are ignored (anti-IDOR, G_no_client_supplied_identifier).
@@ -279,7 +289,32 @@ func (h *Handler) rejectForm(w http.ResponseWriter, r *http.Request, store *Stor
 		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
 		return
 	}
-	writeHTML(w, http.StatusOK, renderForm(currentTemplate(), a, b, token, note, r.Host, r.URL.Path))
+	// Echo the visitor's own message back so a reject (CAPTCHA miss or empty
+	// message) does not lose their text (#420). Only the message field is echoed,
+	// never the CAPTCHA answer/token. It is HTML-escaped at render time.
+	prefill := prefillMessage(r.PostForm.Get(FieldMessage))
+	writeHTML(w, http.StatusOK, renderForm(currentTemplate(), a, b, token, note, prefill, r.Host, r.URL.Path))
+}
+
+// prefillMessage derives the value echoed back into the form after a reject,
+// from the raw submitted message. Disallowed control runes are stripped (the
+// same whitespace the persistence path permits — newline, carriage return, tab
+// — is kept, so a multi-line message survives), then it is trimmed and capped
+// at maxMessageChars. It carries only the message, never any other field.
+func prefillMessage(raw string) string {
+	return truncateRunes(strings.TrimSpace(stripDisallowedControl(raw)), maxMessageChars)
+}
+
+// stripDisallowedControl removes control runes other than the permitted
+// whitespace (newline, carriage return, tab) — the mirror of
+// hasDisallowedControl, used to make a re-rendered message safe to display.
+func stripDisallowedControl(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // captchaExpected returns a+b from verified claims.
@@ -463,7 +498,7 @@ var _ caddyhttp.MiddlewareHandler = (*Handler)(nil)
 
 // --- pages (self-contained, no JS, no external assets) ---------------------
 
-func formPage(a, b int, token, note string) string {
+func formPage(a, b int, token, note, messageValue string) string {
 	noteHTML := ""
 	if note != "" {
 		noteHTML = `<p class="note">` + html.EscapeString(note) + `</p>`
@@ -475,15 +510,15 @@ func formPage(a, b int, token, note string) string {
     %s
     <form method="post" action="%s" accept-charset="utf-8">
       <label for="message">Your message</label>
-      <textarea id="message" name="message" rows="5" maxlength="%d"
-                placeholder="Explain briefly why you believe this was a mistake."></textarea>
+      <textarea id="message" name="message" rows="5" maxlength="%d" required
+                placeholder="Explain briefly why you believe this was a mistake.">%s</textarea>
       <label for="answer">Verification: what is %d + %d?</label>
       <input id="answer" name="answer" type="text" inputmode="numeric"
              autocomplete="off" required>
       <input type="hidden" name="challenge" value="%s">
       <button type="submit">Submit appeal</button>
     </form>`,
-		noteHTML, html.EscapeString(MountPath), maxMessageChars, a, b, html.EscapeString(token)))
+		noteHTML, html.EscapeString(MountPath), maxMessageChars, html.EscapeString(messageValue), a, b, html.EscapeString(token)))
 }
 
 // confirmPage renders the post-submission confirmation. An empty

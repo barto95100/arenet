@@ -49,7 +49,7 @@ func TestG_error_message_pinned(t *testing.T) {
 // is gone.
 func TestG_error_message_resolves_on_retry(t *testing.T) {
 	out := renderForm(BanAppealTemplate{FormHTML: errorTokenTemplate}, 1, 2, "T",
-		"The verification answer was incorrect. Please try again.", "h", "/p")
+		"The verification answer was incorrect. Please try again.", "", "h", "/p")
 	if strings.Contains(out, "{arenet.ban-appeal.error_message}") {
 		t.Fatalf("error_message token left unresolved:\n%s", out)
 	}
@@ -64,10 +64,10 @@ func TestG_error_message_resolves_on_retry(t *testing.T) {
 // This is the "byte-identical first render to v2.90.0" guarantee for a template
 // that adopts the new token.
 func TestG_error_message_empty_on_first_render(t *testing.T) {
-	withToken := renderForm(BanAppealTemplate{FormHTML: errorTokenTemplate}, 1, 2, "T", "", "h", "/p")
+	withToken := renderForm(BanAppealTemplate{FormHTML: errorTokenTemplate}, 1, 2, "T", "", "", "h", "/p")
 	withoutToken := renderForm(
 		BanAppealTemplate{FormHTML: strings.Replace(errorTokenTemplate, PlaceholderErrorMessage, "", 1)},
-		1, 2, "T", "", "h", "/p")
+		1, 2, "T", "", "", "h", "/p")
 	if withToken != withoutToken {
 		t.Fatalf("first render (empty note) is not byte-identical to the token-less template\nwith=%q\nwithout=%q", withToken, withoutToken)
 	}
@@ -81,7 +81,7 @@ func TestG_error_message_empty_on_first_render(t *testing.T) {
 // through the error channel even if the handler note ever carried any.
 func TestG_error_message_escaped(t *testing.T) {
 	out := renderForm(BanAppealTemplate{FormHTML: errorTokenTemplate}, 1, 2, "T",
-		`<img src=x onerror=alert(1)>&"`, "h", "/p")
+		`<img src=x onerror=alert(1)>&"`, "", "h", "/p")
 	if strings.Contains(out, "<img") {
 		t.Fatalf("error note HTML was not escaped (raw <img survived):\n%s", out)
 	}
