@@ -2816,7 +2816,7 @@
 			"successMessageLabel": "Confirmation message (plain text)",
 			"successMessagePlaceholder": "Your appeal has been recorded. We will review it shortly.",
 			"variablesPanelTitle": "Variables (click to insert)",
-			"hint": "These 8 placeholders are resolved server-side. Place {arenet.ban-appeal.error_message} above the verification field to show a short inline error when a CAPTCHA retry is needed.",
+			"hint": "These 9 placeholders are resolved server-side. Place {arenet.ban-appeal.error_message} above the verification field to show a short inline error when a reject is needed, and put {arenet.ban-appeal.message_value} inside the message textarea to keep the visitor's text after a reject.",
 			"missingPlaceholders": "The form cannot be saved until it contains every required element:",
 			"missingMethodPost": "a <form> with method=\"post\"",
 			"save": "Save template",
