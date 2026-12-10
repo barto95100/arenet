@@ -25,8 +25,9 @@ import (
 	"sync/atomic"
 )
 
-// Placeholder tokens the operator may use in a custom form template (#403, the
-// fixed set of 7 — D4). Any other `{…}` is passed through as literal text by
+// Placeholder tokens the operator may use in a custom form template: 7 core
+// tokens (#403 D4) plus two OPTIONAL feedback tokens, error_message (#413) and
+// message_value (#420). Any other `{…}` is passed through as literal text by
 // the substitution and then sanitized. Values are HTML-escaped at substitution
 // time; the whole document is then run through banAppealSanitizer, so a token
 // sitting in an attribute (action_url, captcha_token, message_maxlen) is a real
@@ -48,6 +49,15 @@ const (
 	// built-in form already shows the note via formPage; this token gives a
 	// CUSTOM template the same inline feedback (which renderForm otherwise drops).
 	PlaceholderErrorMessage = "{arenet.ban-appeal.error_message}"
+	// PlaceholderMessageValue is the OPTIONAL message-echo token (#420). It is
+	// never required (absent from requiredPlaceholders). It resolves to the
+	// visitor's own submitted message (HTML-escaped) when a reject re-renders the
+	// form, so the text is not lost, and to the empty string on the first display
+	// — so a template carrying it is byte-identical to v2.91.0 on first render.
+	// Intended for the <textarea> content; the built-in form pre-fills it there
+	// automatically. The echoed value is control-stripped, trimmed and capped at
+	// message_maxlen, and never carries any field other than the message.
+	PlaceholderMessageValue = "{arenet.ban-appeal.message_value}"
 )
 
 // requiredPlaceholders must appear in a non-empty custom template, else the
@@ -169,9 +179,9 @@ func currentTemplate() BanAppealTemplate {
 // (#413) resolves to the handler's short failure note — empty on the first
 // display, non-empty on a CAPTCHA retry — giving a custom template the same
 // inline feedback the built-in form has (which renderForm used to drop).
-func renderForm(tpl BanAppealTemplate, a, b int, token, note, host, path string) string {
+func renderForm(tpl BanAppealTemplate, a, b int, token, note, messageValue, host, path string) string {
 	if tpl.FormHTML == "" {
-		return formPage(a, b, token, note)
+		return formPage(a, b, token, note, messageValue)
 	}
 	repl := strings.NewReplacer(
 		PlaceholderRequestHost, html.EscapeString(host),
@@ -182,6 +192,7 @@ func renderForm(tpl BanAppealTemplate, a, b int, token, note, host, path string)
 		PlaceholderActionURL, html.EscapeString(MountPath),
 		PlaceholderSuccessMessage, html.EscapeString(tpl.SuccessMessage),
 		PlaceholderErrorMessage, html.EscapeString(note),
+		PlaceholderMessageValue, html.EscapeString(messageValue),
 	)
 	return sanitizeFormHTML(repl.Replace(tpl.FormHTML))
 }
@@ -228,6 +239,12 @@ const (
 	previewCaptchaToken = "PREVIEW"
 	previewRequestHost  = "example.com"
 	previewRequestPath  = "/"
+	// previewMessageValue is the sample echoed message the editor preview shows so
+	// an operator can see where {arenet.ban-appeal.message_value} lands and what a
+	// reject re-render looks like with the visitor's text restored (#420).
+	// Preview-only: the live first GET passes an empty value, so this never
+	// affects the visitor-facing first render.
+	previewMessageValue = "I believe this block was a mistake — I only visit to read the forum."
 	// previewErrorMessage is the sample inline error the editor preview shows so
 	// an operator can see where {arenet.ban-appeal.error_message} lands and what
 	// a failed-CAPTCHA retry looks like (#413). Preview-only: the live first GET
@@ -246,12 +263,16 @@ const (
 // template previews the built-in form (renderForm falls back to formPage
 // with these sample values).
 func RenderPreview(tpl BanAppealTemplate) string {
-	// Sample error ONLY for a custom template, so the operator can see where
-	// {arenet.ban-appeal.error_message} lands (#413). An empty template previews
-	// the built-in form with no note — byte-identical to the live first render.
+	// Sample feedback values ONLY for a custom template, so the operator can see
+	// where {arenet.ban-appeal.error_message} (#413) and
+	// {arenet.ban-appeal.message_value} (#420) land. An empty template previews
+	// the built-in form with no note and no echo — byte-identical to the live
+	// first render.
 	note := ""
+	messageValue := ""
 	if tpl.FormHTML != "" {
 		note = previewErrorMessage
+		messageValue = previewMessageValue
 	}
-	return renderForm(tpl, previewCaptchaA, previewCaptchaB, previewCaptchaToken, note, previewRequestHost, previewRequestPath)
+	return renderForm(tpl, previewCaptchaA, previewCaptchaB, previewCaptchaToken, note, messageValue, previewRequestHost, previewRequestPath)
 }

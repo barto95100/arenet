@@ -52,8 +52,8 @@ func installTemplate(t *testing.T, tpl BanAppealTemplate) {
 func TestG_fallback_byte_identical_when_unset(t *testing.T) {
 	// The empty-template render path must reproduce the built-in formPage
 	// output exactly, and match the pinned golden for fixed inputs.
-	got := renderForm(BanAppealTemplate{}, 3, 4, "TESTTOKEN", "", "host.example", "/p")
-	want := formPage(3, 4, "TESTTOKEN", "")
+	got := renderForm(BanAppealTemplate{}, 3, 4, "TESTTOKEN", "", "", "host.example", "/p")
+	want := formPage(3, 4, "TESTTOKEN", "", "")
 	if got != want {
 		t.Fatalf("empty-template render diverged from built-in formPage")
 	}
@@ -66,7 +66,7 @@ func TestG_fallback_byte_identical_when_unset(t *testing.T) {
 // --- the key fix: attribute placeholders survive sanitize ------------------
 
 func TestG_attr_placeholder_survives_sanitize(t *testing.T) {
-	out := renderForm(BanAppealTemplate{FormHTML: customTemplate}, 2, 6, "TOK123abc", "", "h", "/p")
+	out := renderForm(BanAppealTemplate{FormHTML: customTemplate}, 2, 6, "TOK123abc", "", "", "h", "/p")
 	if strings.Contains(out, "%7B") || strings.Contains(out, "{arenet.") {
 		t.Fatalf("placeholder was mangled or left unresolved:\n%s", out)
 	}
@@ -101,7 +101,7 @@ func TestG_captcha_token_always_fresh_per_GET(t *testing.T) {
 
 func TestG_sanitize_strips_script_tag(t *testing.T) {
 	tpl := BanAppealTemplate{FormHTML: customTemplate + "<script>alert(1)</script>"}
-	out := renderForm(tpl, 1, 1, "T", "", "h", "/p")
+	out := renderForm(tpl, 1, 1, "T", "", "", "h", "/p")
 	if strings.Contains(strings.ToLower(out), "<script") {
 		t.Fatalf("script tag survived sanitize:\n%s", out)
 	}
@@ -110,7 +110,7 @@ func TestG_sanitize_strips_script_tag(t *testing.T) {
 func TestG_sanitize_strips_handler_attrs(t *testing.T) {
 	tpl := BanAppealTemplate{FormHTML: strings.Replace(customTemplate,
 		`<h1>Custom appeal</h1>`, `<h1 onclick="steal()" onload="x()">Custom appeal</h1>`, 1)}
-	out := renderForm(tpl, 1, 1, "T", "", "h", "/p")
+	out := renderForm(tpl, 1, 1, "T", "", "", "h", "/p")
 	if strings.Contains(strings.ToLower(out), "onclick") || strings.Contains(strings.ToLower(out), "onload") {
 		t.Fatalf("event-handler attribute survived sanitize:\n%s", out)
 	}
@@ -122,7 +122,7 @@ func TestG_sanitize_restricts_input_type_whitelist(t *testing.T) {
 		`<button type="reset">Reset</button><input type="file" name="x"><input type="password" name="p">`,
 		`method="post"`, `method="dialog"`, // also widen the form method to a disallowed value
 	).Replace(customTemplate)}
-	out := renderForm(tpl, 1, 1, "T", "", "h", "/p")
+	out := renderForm(tpl, 1, 1, "T", "", "", "h", "/p")
 	for _, bad := range []string{`type="file"`, `type="password"`, `type="reset"`, `method="dialog"`} {
 		if strings.Contains(out, bad) {
 			t.Fatalf("disallowed value %q survived sanitize:\n%s", bad, out)
@@ -133,7 +133,7 @@ func TestG_sanitize_restricts_input_type_whitelist(t *testing.T) {
 // --- reflected request values are escaped ----------------------------------
 
 func TestG_placeholder_values_escaped(t *testing.T) {
-	out := renderForm(BanAppealTemplate{FormHTML: customTemplate}, 1, 1, "T", "",
+	out := renderForm(BanAppealTemplate{FormHTML: customTemplate}, 1, 1, "T", "", "",
 		`evil"><script>alert(1)</script>`, "/p")
 	if strings.Contains(out, "<script>alert(1)</script>") {
 		t.Fatalf("reflected Host was not escaped:\n%s", out)
@@ -143,7 +143,7 @@ func TestG_placeholder_values_escaped(t *testing.T) {
 // --- success_message resolution + escaping ---------------------------------
 
 func TestG_success_message_resolves_in_form_placeholder(t *testing.T) {
-	out := renderForm(BanAppealTemplate{FormHTML: customTemplate, SuccessMessage: "Mail us at help"}, 1, 1, "T", "", "h", "/p")
+	out := renderForm(BanAppealTemplate{FormHTML: customTemplate, SuccessMessage: "Mail us at help"}, 1, 1, "T", "", "", "h", "/p")
 	if !strings.Contains(out, "Mail us at help") {
 		t.Fatalf("success_message placeholder did not resolve:\n%s", out)
 	}

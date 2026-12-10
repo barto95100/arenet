@@ -32,7 +32,7 @@ import (
 const builtinFormGoldenSHA256 = "bcb1c39c7d1a94ae45fff8754b843a46ec32fc825dda3f38eaed242253dfda91"
 
 func builtinFormGolden() string {
-	return formPage(3, 4, "TESTTOKEN", "")
+	return formPage(3, 4, "TESTTOKEN", "", "")
 }
 
 func TestG_builtin_form_golden(t *testing.T) {
