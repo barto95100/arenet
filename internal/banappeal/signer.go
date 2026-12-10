@@ -74,14 +74,18 @@ func (s *Store) Verify(token string) (map[string]string, bool) {
 	if !found || part0 == "" || sigPart == "" {
 		return nil, false
 	}
-	gotSig, err := base64.RawURLEncoding.DecodeString(sigPart)
+	// Strict() rejects non-canonical encodings (trailing padding bits set), so
+	// a byte-equal re-encoding of the signature or payload does not verify. Sign
+	// always emits canonical RawURLEncoding, so no legitimately signed token is
+	// ever rejected by this; it only closes token-string malleability.
+	gotSig, err := base64.RawURLEncoding.Strict().DecodeString(sigPart)
 	if err != nil {
 		return nil, false
 	}
 	if !hmac.Equal(gotSig, mac(seed, part0)) {
 		return nil, false
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(part0)
+	payload, err := base64.RawURLEncoding.Strict().DecodeString(part0)
 	if err != nil {
 		return nil, false
 	}

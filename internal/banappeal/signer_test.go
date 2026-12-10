@@ -20,11 +20,32 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
+
+// b64urlAlphabet is the RawURLEncoding alphabet, index-ordered.
+const b64urlAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+// noncanonicalReencode returns a RawURLEncoding string that decodes (non-strict)
+// to the SAME bytes as `part` but is not canonical — it flips a padding bit in
+// the final character by advancing it one alphabet index. ok=false when the
+// encoding has no spare padding bits to flip (len%4==0). Strict base64 rejects
+// the result; non-strict base64 accepts it as the identical bytes.
+func noncanonicalReencode(part string) (string, bool) {
+	if part == "" || len(part)%4 == 0 {
+		return "", false
+	}
+	idx := strings.IndexByte(b64urlAlphabet, part[len(part)-1])
+	if idx < 0 || idx+1 >= len(b64urlAlphabet) {
+		return "", false
+	}
+	return part[:len(part)-1] + string(b64urlAlphabet[idx+1]), true
+}
 
 // G_sign_verify_roundtrip — a freshly signed token verifies and returns
 // the business claims, with the reserved exp stripped.
@@ -201,5 +222,88 @@ func TestG_rotate_invalidates(t *testing.T) {
 	}
 	if _, ok := s.Verify(tok2); !ok {
 		t.Error("token signed with the rotated seed fails; want ok=true")
+	}
+}
+
+// G_verify_rejects_noncanonical_signature — Verify decodes the signature with
+// Strict() base64, so a re-encoding that flips only discarded padding bits
+// (byte-identical HMAC, non-canonical string) is rejected. This closes the
+// token-string malleability that sits behind the constant-time HMAC compare.
+func TestG_verify_rejects_noncanonical_signature(t *testing.T) {
+	s := openTemp(t)
+	tok, err := s.Sign(map[string]string{"k": "v"}, time.Hour)
+	if err != nil {
+		t.Fatalf("Sign: %v", err)
+	}
+	if _, ok := s.Verify(tok); !ok {
+		t.Fatal("canonical token from Sign failed to verify")
+	}
+	part0, sigPart, _ := strings.Cut(tok, ".")
+
+	nc, ok := noncanonicalReencode(sigPart)
+	if !ok {
+		t.Fatalf("could not build a non-canonical signature encoding from %q", sigPart)
+	}
+	// Sanity: the non-canonical form decodes (non-strict) to the identical bytes.
+	o, _ := base64.RawURLEncoding.DecodeString(sigPart)
+	n, err := base64.RawURLEncoding.DecodeString(nc)
+	if err != nil || !bytes.Equal(o, n) {
+		t.Fatalf("non-canonical signature not byte-equal to the original (err=%v)", err)
+	}
+	if nc == sigPart {
+		t.Fatal("non-canonical re-encoding equals the canonical string")
+	}
+	if _, ok := s.Verify(part0 + "." + nc); ok {
+		t.Error("Verify accepted a non-canonically encoded signature; want ok=false (Strict)")
+	}
+}
+
+// G_verify_rejects_noncanonical_payload — Verify decodes the signed payload
+// with Strict() base64 too (consistency with the signature path). We sign a
+// non-canonically encoded payload directly so the HMAC over the string matches,
+// which isolates the payload decode as the only thing that can reject the
+// token. In normal operation the HMAC over the exact signed string already
+// precludes a non-canonical payload from a legitimately signed token (Sign
+// always emits canonical encoding); this guards the decode defensively.
+func TestG_verify_rejects_noncanonical_payload(t *testing.T) {
+	s := openTemp(t)
+	seed := s.currentSeed()
+	if len(seed) == 0 {
+		t.Fatal("no signing seed")
+	}
+	// Build a valid-JSON payload (with a future exp) whose encoding has spare
+	// padding bits to flip (len%4 != 0).
+	var canonical string
+	var payload []byte
+	for i := 0; i < 6; i++ {
+		m := map[string]string{
+			"k":      "v",
+			"pad":    strings.Repeat("x", i),
+			expClaim: strconv.FormatInt(nowFunc().Add(time.Hour).Unix(), 10),
+		}
+		b, err := json.Marshal(m)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if enc := base64.RawURLEncoding.EncodeToString(b); len(enc)%4 != 0 {
+			canonical, payload = enc, b
+			break
+		}
+	}
+	if canonical == "" {
+		t.Fatal("could not build a payload with spare padding bits")
+	}
+	nc, ok := noncanonicalReencode(canonical)
+	if !ok {
+		t.Fatal("could not build a non-canonical payload encoding")
+	}
+	back, err := base64.RawURLEncoding.DecodeString(nc)
+	if err != nil || !bytes.Equal(back, payload) {
+		t.Fatalf("non-canonical payload not byte-equal to the original (err=%v)", err)
+	}
+	// Sign the NON-CANONICAL part0 string so the HMAC matches it.
+	token := nc + "." + base64.RawURLEncoding.EncodeToString(mac(seed, nc))
+	if _, ok := s.Verify(token); ok {
+		t.Error("Verify accepted a non-canonically encoded payload; want ok=false (Strict)")
 	}
 }
