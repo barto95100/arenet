@@ -12,6 +12,8 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+## [2.91.0] - 2026-12-10
+
 ### Added
 
 - **Ban-appeal `{arenet.ban-appeal.error_message}` placeholder (#413)** — a
@@ -415,7 +417,8 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
   collapsed rows before the counted table)
   ([#352](https://github.com/barto95100/arenet/pull/352)).
 
-[Unreleased]: https://github.com/barto95100/arenet/compare/v2.90.0...HEAD
+[Unreleased]: https://github.com/barto95100/arenet/compare/v2.91.0...HEAD
+[2.91.0]: https://github.com/barto95100/arenet/compare/v2.90.0...v2.91.0
 [2.90.0]: https://github.com/barto95100/arenet/compare/v2.89.0...v2.90.0
 [2.89.0]: https://github.com/barto95100/arenet/compare/v2.88.1...v2.89.0
 [2.88.1]: https://github.com/barto95100/arenet/compare/v2.88.0...v2.88.1
