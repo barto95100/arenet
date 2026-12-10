@@ -96,7 +96,7 @@ func TestG_get_wire_shape(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
 	}
 	got := strings.TrimSpace(rec.Body.String())
-	want := `{"formHtml":"","confirmHtml":"","successMessage":"","isDefault":true}`
+	want := `{"formHtml":"","confirmHtml":"","successMessage":"","language":"","isDefault":true}`
 	if got != want {
 		t.Errorf("GET wire shape\n got=%s\nwant=%s", got, want)
 	}

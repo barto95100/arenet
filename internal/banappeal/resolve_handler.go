@@ -68,54 +68,59 @@ func (ResolveHandler) CaddyModule() caddy.ModuleInfo {
 // no-store and neutral.
 func (h *ResolveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request, _ caddyhttp.Handler) error {
 	setNoStore(w)
+	// The operator resolve pages follow the instance language too (#422).
+	lang := normalizeLang(currentTemplate().Language)
+	s := catalog(lang)
 	store := GlobalStore()
 	if store == nil {
-		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
+		writeNeutral(w, http.StatusServiceUnavailable, lang, s.svcUnavailable)
 		return nil
 	}
 	ip := resolveClientIP(r)
 	if !resolveLimiter.allow(ip) {
 		slog.Warn("ban-appeal: resolve rate limit triggered", slog.String("client_ip", ip))
-		writeNeutral(w, http.StatusTooManyRequests, "Too many requests. Please wait a few minutes and try again.")
+		writeNeutral(w, http.StatusTooManyRequests, lang, s.tooManyRequests)
 		return nil
 	}
 
 	switch r.Method {
 	case http.MethodGet:
-		return h.serveConfirm(w, r, store)
+		return h.serveConfirm(w, r, store, lang)
 	case http.MethodPost:
-		return h.serveAct(w, r, store)
+		return h.serveAct(w, r, store, lang)
 	default:
 		w.Header().Set("Allow", "GET, POST")
-		writeNeutral(w, http.StatusMethodNotAllowed, "Method not allowed.")
+		writeNeutral(w, http.StatusMethodNotAllowed, lang, s.methodNotAllowed)
 		return nil
 	}
 }
 
 // serveConfirm (GET) verifies the token and renders a confirmation page. It
 // NEVER mutates — this is what defuses email/scanner prefetching.
-func (h *ResolveHandler) serveConfirm(w http.ResponseWriter, r *http.Request, store *Store) error {
+func (h *ResolveHandler) serveConfirm(w http.ResponseWriter, r *http.Request, store *Store, lang string) error {
+	s := catalog(lang)
 	claims, ok := store.Verify(r.URL.Query().Get("token"))
 	if !ok {
-		writeNeutral(w, http.StatusOK, "This link is invalid or has expired.")
+		writeNeutral(w, http.StatusOK, lang, s.linkInvalidOrExpired)
 		return nil
 	}
 	action := claims[claimAction]
 	if action != ActionApprove && action != ActionReject {
-		writeNeutral(w, http.StatusOK, "This link is invalid.")
+		writeNeutral(w, http.StatusOK, lang, s.linkInvalid)
 		return nil
 	}
-	writeHTML(w, http.StatusOK, resolveConfirmPage(action, claims[claimTargetIP], r.URL.Query().Get("token")))
+	writeHTML(w, http.StatusOK, resolveConfirmPage(lang, action, claims[claimTargetIP], r.URL.Query().Get("token")))
 	return nil
 }
 
 // serveAct (POST) performs the signed action. Token expiry/signature are
 // checked BEFORE any store access (no state/timing leak). The action, appeal
 // id and target IP come ONLY from the verified token.
-func (h *ResolveHandler) serveAct(w http.ResponseWriter, r *http.Request, store *Store) error {
+func (h *ResolveHandler) serveAct(w http.ResponseWriter, r *http.Request, store *Store, lang string) error {
+	s := catalog(lang)
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	if err := r.ParseForm(); err != nil {
-		writeNeutral(w, http.StatusBadRequest, "Your request could not be processed.")
+		writeNeutral(w, http.StatusBadRequest, lang, s.requestUnprocessable)
 		return nil
 	}
 	// Token is read from the POST form (the confirmation page submits it).
@@ -123,7 +128,7 @@ func (h *ResolveHandler) serveAct(w http.ResponseWriter, r *http.Request, store 
 	claims, ok := store.Verify(rawToken)
 	if !ok {
 		// Expired/forged: refused BEFORE touching the store.
-		writeNeutral(w, http.StatusOK, "This link is invalid or has expired.")
+		writeNeutral(w, http.StatusOK, lang, s.linkInvalidOrExpired)
 		return nil
 	}
 	action := claims[claimAction]
@@ -136,33 +141,33 @@ func (h *ResolveHandler) serveAct(w http.ResponseWriter, r *http.Request, store 
 	case ActionReject:
 		status = StatusRejected
 	default:
-		writeNeutral(w, http.StatusOK, "This link is invalid.")
+		writeNeutral(w, http.StatusOK, lang, s.linkInvalid)
 		return nil
 	}
 
 	appeal, found, err := store.GetByUUID(r.Context(), appealUUID)
 	if err != nil {
-		writeNeutral(w, http.StatusServiceUnavailable, "The appeal service is temporarily unavailable.")
+		writeNeutral(w, http.StatusServiceUnavailable, lang, s.svcUnavailable)
 		return nil
 	}
 	if !found {
-		writeNeutral(w, http.StatusOK, "This appeal no longer exists.")
+		writeNeutral(w, http.StatusOK, lang, s.appealGone)
 		return nil
 	}
 	// Cross-check: the token's bound IP must match the server-stored one.
 	if tokenIP != appeal.ClientIP {
 		slog.Warn("ban-appeal: resolve token IP mismatch", slog.String("appeal_uuid", appealUUID))
-		writeNeutral(w, http.StatusOK, "This link is invalid.")
+		writeNeutral(w, http.StatusOK, lang, s.linkInvalid)
 		return nil
 	}
 
 	// Single-use: Resolve only transitions from pending (store-enforced).
 	if _, err := store.Resolve(r.Context(), appealUUID, status, "signed-link"); err != nil {
 		if err == ErrNotPending {
-			writeNeutral(w, http.StatusOK, "This appeal has already been handled.")
+			writeNeutral(w, http.StatusOK, lang, s.appealAlreadyHandled)
 			return nil
 		}
-		writeNeutral(w, http.StatusServiceUnavailable, "The appeal could not be updated. Please try again later.")
+		writeNeutral(w, http.StatusServiceUnavailable, lang, s.resolveUpdateFailed)
 		return nil
 	}
 
@@ -183,8 +188,7 @@ func (h *ResolveHandler) serveAct(w http.ResponseWriter, r *http.Request, store 
 				slog.Error("ban-appeal: unban failed after approve (appeal stays approved; retry from admin UI)",
 					slog.String("appeal_uuid", appealUUID), slog.String("err", unbanErr))
 				h.auditResolve(r.Context(), ActionApprove, appealUUID, appeal.ClientIP, fp, 0, unbanErr)
-				writeHTML(w, http.StatusServiceUnavailable, resolveResultPage(true, appeal.ClientIP, 0,
-					"The appeal was approved, but lifting the restriction did not complete (the enforcement backend did not respond). Retry from the admin UI."))
+				writeHTML(w, http.StatusServiceUnavailable, resolveResultPage(lang, true, appeal.ClientIP, 0, s.approveUnbanIncomplete))
 				return nil
 			}
 			deleted = n
@@ -195,7 +199,7 @@ func (h *ResolveHandler) serveAct(w http.ResponseWriter, r *http.Request, store 
 		slog.Info("ban-appeal: appeal rejected via signed link", slog.String("appeal_uuid", appealUUID))
 	}
 	h.auditResolve(r.Context(), action, appealUUID, appeal.ClientIP, fp, deleted, unbanErr)
-	writeHTML(w, http.StatusOK, resolveResultPage(status == StatusApproved, appeal.ClientIP, deleted, ""))
+	writeHTML(w, http.StatusOK, resolveResultPage(lang, status == StatusApproved, appeal.ClientIP, deleted, ""))
 	return nil
 }
 
@@ -290,32 +294,35 @@ var _ caddyhttp.MiddlewareHandler = (*ResolveHandler)(nil)
 
 // --- pages -----------------------------------------------------------------
 
-func resolveConfirmPage(action, targetIP, token string) string {
-	verb := "approve"
+func resolveConfirmPage(lang, action, targetIP, token string) string {
+	s := catalog(lang)
+	verb := s.verbApprove
 	if action == ActionReject {
-		verb = "reject"
+		verb = s.verbReject
 	}
-	return pageShell("Confirm appeal decision", fmt.Sprintf(`
-    <h1>Confirm appeal decision</h1>
-    <p>You are about to <strong>%s</strong> the appeal from <code>%s</code>.</p>
+	body := fmt.Sprintf(s.resolveConfirmBody, html.EscapeString(verb), html.EscapeString(targetIP))
+	button := fmt.Sprintf(s.resolveConfirmButton, html.EscapeString(verb))
+	return pageShell(lang, s.resolveConfirmTitle, fmt.Sprintf(`
+    <h1>%s</h1>
+    <p>%s</p>
     <form method="post" action="%s" accept-charset="utf-8">
       <input type="hidden" name="token" value="%s">
-      <button type="submit">Confirm: %s</button>
+      <button type="submit">%s</button>
     </form>`,
-		html.EscapeString(verb), html.EscapeString(targetIP),
-		html.EscapeString(MountPathResolve), html.EscapeString(token), html.EscapeString(verb)))
+		s.resolveConfirmTitle, body, html.EscapeString(MountPathResolve), html.EscapeString(token), button))
 }
 
-func resolveResultPage(approved bool, targetIP string, deleted int, note string) string {
+func resolveResultPage(lang string, approved bool, targetIP string, deleted int, note string) string {
+	s := catalog(lang)
 	if note != "" {
-		return pageShell("Appeal decision", `<h1>Appeal decision</h1><p>`+html.EscapeString(note)+`</p>`)
+		return pageShell(lang, s.resolveResultTitleDecision, `<h1>`+s.resolveResultTitleDecision+`</h1><p>`+html.EscapeString(note)+`</p>`)
 	}
 	if approved {
-		return pageShell("Appeal approved", fmt.Sprintf(
-			`<h1>Appeal approved</h1><p>The restriction on <code>%s</code> has been lifted (%d active decision(s) removed).</p>`,
+		return pageShell(lang, s.resolveResultTitleApproved, fmt.Sprintf(
+			`<h1>`+s.resolveResultTitleApproved+`</h1><p>`+s.resolveResultApprovedBody+`</p>`,
 			html.EscapeString(targetIP), deleted))
 	}
-	return pageShell("Appeal rejected", fmt.Sprintf(
-		`<h1>Appeal rejected</h1><p>The appeal from <code>%s</code> has been rejected. No change was made to the restriction.</p>`,
+	return pageShell(lang, s.resolveResultTitleRejected, fmt.Sprintf(
+		`<h1>`+s.resolveResultTitleRejected+`</h1><p>`+s.resolveResultRejectedBody+`</p>`,
 		html.EscapeString(targetIP)))
 }

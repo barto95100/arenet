@@ -79,8 +79,15 @@ export interface BanAppealTemplateConfig {
 	 * Empty → the built-in confirmPage (#403 follow-up). */
 	confirmHtml: string;
 	successMessage: string;
+	/** Language of the BUILT-IN pages and the localized inline error note
+	 * (#422): '' or 'en' → English (default), 'fr' → French. Has no effect on a
+	 * custom form/confirmation template, whose wording the operator owns. */
+	language: BanAppealLanguage;
 	isDefault: boolean;
 }
+
+/** Accepted built-in-pages languages (#422); '' is treated as 'en'. */
+export type BanAppealLanguage = '' | 'en' | 'fr';
 
 /**
  * The required placeholders a NON-empty custom template must carry, else
@@ -148,12 +155,14 @@ export async function getBanAppealTemplate(): Promise<BanAppealTemplateConfig> {
 export async function putBanAppealTemplate(
 	formHtml: string,
 	confirmHtml: string,
-	successMessage: string
+	successMessage: string,
+	language: BanAppealLanguage
 ): Promise<BanAppealTemplateConfig> {
 	return request<BanAppealTemplateConfig>('PUT', '/security/ban-appeals/template', {
 		formHtml,
 		confirmHtml,
-		successMessage
+		successMessage,
+		language
 	});
 }
 

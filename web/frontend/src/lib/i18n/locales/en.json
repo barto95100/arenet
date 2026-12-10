@@ -2796,6 +2796,12 @@
 		"tabAppeals": "Appeals",
 		"template": {
 			"tabTitle": "Custom form",
+			"languageLabel": "Built-in pages language",
+			"languageEn": "English",
+			"languageFr": "French",
+			"languageApply": "Apply language",
+			"languageHint": "Language of the built-in form, confirmation, error and operator decision pages. It does not change a custom template, whose wording you control.",
+			"languageSaved": "Built-in pages language saved.",
 			"editorLabel": "Form HTML template",
 			"editorPlaceholder": "Leave empty to use the built-in form…",
 			"subNav": "Which template to edit",

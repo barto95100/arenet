@@ -56,6 +56,9 @@ type banAppealTemplateRequest struct {
 	FormHTML       string `json:"formHtml"`
 	ConfirmHTML    string `json:"confirmHtml"`
 	SuccessMessage string `json:"successMessage"`
+	// Language of the built-in pages and the localized inline error note (#422).
+	// "" or "en" → English; "fr" → French. Omitted by an older client → "".
+	Language string `json:"language"`
 }
 
 // banAppealTemplateResponse is returned by GET and echoed by PUT.
@@ -65,6 +68,7 @@ type banAppealTemplateResponse struct {
 	FormHTML       string `json:"formHtml"`
 	ConfirmHTML    string `json:"confirmHtml"`
 	SuccessMessage string `json:"successMessage"`
+	Language       string `json:"language"`
 	IsDefault      bool   `json:"isDefault"`
 }
 
@@ -96,6 +100,7 @@ func (h *Handler) getBanAppealTemplate(w http.ResponseWriter, r *http.Request) {
 		FormHTML:       cfg.FormHTML,
 		ConfirmHTML:    cfg.ConfirmHTML,
 		SuccessMessage: cfg.SuccessMessage,
+		Language:       cfg.Language,
 		IsDefault:      cfg.FormHTML == "",
 	})
 }
@@ -116,6 +121,7 @@ func (h *Handler) putBanAppealTemplate(w http.ResponseWriter, r *http.Request) {
 	formHTML := strings.TrimSpace(req.FormHTML)
 	confirmHTML := strings.TrimSpace(req.ConfirmHTML)
 	successMessage := strings.TrimSpace(req.SuccessMessage)
+	language := strings.TrimSpace(req.Language)
 
 	// Validation order (strict, fail-fast): semantic BEFORE caps.
 	// ValidateTemplateHTML("") returns nil (a reset is legal). The
@@ -139,11 +145,18 @@ func (h *Handler) putBanAppealTemplate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "successMessage exceeds the maximum length")
 		return
 	}
+	// Language is a fixed enum ("" | "en" | "fr"); reject anything else with an
+	// actionable 400 (storage's validate() is the defense-in-depth backstop).
+	if !storage.BanAppealLanguages[language] {
+		writeError(w, http.StatusBadRequest, "language must be one of: en, fr")
+		return
+	}
 
 	if err := h.store.PutBanAppealTemplateConfig(r.Context(), storage.BanAppealTemplateConfig{
 		FormHTML:       formHTML,
 		ConfirmHTML:    confirmHTML,
 		SuccessMessage: successMessage,
+		Language:       language,
 	}); err != nil {
 		h.logger.Error("put ban_appeal_template config", "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to save ban-appeal template")
@@ -153,14 +166,16 @@ func (h *Handler) putBanAppealTemplate(w http.ResponseWriter, r *http.Request) {
 	// Audit: SIZE METADATA ONLY. The template HTML and success message
 	// may be operator-private and must never leak into the audit bucket.
 	meta := struct {
-		FormHTMLBytes       int  `json:"formHtmlBytes"`
-		ConfirmHTMLBytes    int  `json:"confirmHtmlBytes"`
-		SuccessMessageChars int  `json:"successMessageChars"`
-		IsReset             bool `json:"isReset"`
+		FormHTMLBytes       int    `json:"formHtmlBytes"`
+		ConfirmHTMLBytes    int    `json:"confirmHtmlBytes"`
+		SuccessMessageChars int    `json:"successMessageChars"`
+		Language            string `json:"language"`
+		IsReset             bool   `json:"isReset"`
 	}{
 		FormHTMLBytes:       len(formHTML),
 		ConfirmHTMLBytes:    len(confirmHTML),
 		SuccessMessageChars: utf8.RuneCountInString(successMessage),
+		Language:            language,
 		IsReset:             formHTML == "" && confirmHTML == "",
 	}
 	afterJSON, _ := json.Marshal(meta)
@@ -175,6 +190,7 @@ func (h *Handler) putBanAppealTemplate(w http.ResponseWriter, r *http.Request) {
 		FormHTML:       formHTML,
 		ConfirmHTML:    confirmHTML,
 		SuccessMessage: successMessage,
+		Language:       language,
 		IsDefault:      formHTML == "",
 	})
 }

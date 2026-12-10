@@ -40,7 +40,8 @@
 		BAN_APPEAL_PLACEHOLDERS,
 		BAN_APPEAL_CONFIRM_PLACEHOLDERS,
 		type BanAppeal,
-		type BanAppealStatus
+		type BanAppealStatus,
+		type BanAppealLanguage
 	} from '$lib/api/banAppeals';
 
 	function tl(key: string, params?: Record<string, string | number>): string {
@@ -133,6 +134,9 @@
 	let tplHtml = $state('');
 	let tplConfirmHtml = $state('');
 	let tplSuccessMessage = $state('');
+	// Language of the BUILT-IN pages (#422). '' is treated as 'en' by the
+	// server; normalize to 'en' on load so the <select> binds cleanly.
+	let tplLanguage = $state<BanAppealLanguage>('en');
 	let tplSaving = $state(false);
 	let resetOpen = $state(false);
 	let resetConfirmOpen = $state(false);
@@ -162,6 +166,7 @@
 			tplHtml = cfg.formHtml;
 			tplConfirmHtml = cfg.confirmHtml;
 			tplSuccessMessage = cfg.successMessage;
+			tplLanguage = cfg.language === 'fr' ? 'fr' : 'en';
 			tplLoaded = true;
 		} catch (e) {
 			tplLoadError = serverErrorMessage(e);
@@ -179,10 +184,11 @@
 	// the current form + confirm + success, so resetting one never wipes the
 	// other. Every write rebinds all three fields from the server echo.
 	async function putAll(formHtml: string, confirmHtml: string, toastKey: string) {
-		const cfg = await putBanAppealTemplate(formHtml, confirmHtml, tplSuccessMessage);
+		const cfg = await putBanAppealTemplate(formHtml, confirmHtml, tplSuccessMessage, tplLanguage);
 		tplHtml = cfg.formHtml;
 		tplConfirmHtml = cfg.confirmHtml;
 		tplSuccessMessage = cfg.successMessage;
+		tplLanguage = cfg.language === 'fr' ? 'fr' : 'en';
 		pushToast(tl(toastKey), 'success');
 	}
 
@@ -191,6 +197,22 @@
 		tplSaving = true;
 		try {
 			await putAll(tplHtml, tplConfirmHtml, 'banAppeals.template.toastSaved');
+		} catch (e) {
+			pushToast(serverErrorMessage(e), 'danger');
+		} finally {
+			tplSaving = false;
+		}
+	}
+
+	// The built-in-pages language (#422) is part of the same singleton, so a
+	// change is a full upsert of the current buffers. Gated on the form being
+	// savable (valid or default) so it never rejects on a half-written custom
+	// template; the operator saves the template first in that case.
+	async function saveLanguage() {
+		if (saveDisabled) return;
+		tplSaving = true;
+		try {
+			await putAll(tplHtml, tplConfirmHtml, 'banAppeals.template.languageSaved');
 		} catch (e) {
 			pushToast(serverErrorMessage(e), 'danger');
 		} finally {
@@ -344,6 +366,31 @@
 		<EmptyState title={tl('banAppeals.template.loadErrorTitle')} body={tplLoadError} tone="warn" />
 	{:else}
 		<div class="grid gap-4">
+				<!-- #422 — built-in pages language. Applies to the form,
+				     confirmation, neutral and operator resolve pages; it has no
+				     effect on a custom template (the operator owns its wording). -->
+				<div class="flex flex-wrap items-end gap-3 rounded-md border border-border-default bg-surface p-3">
+					<label class="flex flex-col gap-1 text-sm">
+						<span class="font-medium text-primary">{tl('banAppeals.template.languageLabel')}</span>
+						<select
+							class="rounded-md border border-border-default bg-surface px-2 py-1.5 text-sm text-primary"
+							bind:value={tplLanguage}
+							aria-label={tl('banAppeals.template.languageLabel')}
+						>
+							<option value="en">{tl('banAppeals.template.languageEn')}</option>
+							<option value="fr">{tl('banAppeals.template.languageFr')}</option>
+						</select>
+					</label>
+					<button
+						class="rounded-md bg-accent px-3 py-1.5 text-sm text-on-accent disabled:opacity-50"
+						onclick={saveLanguage}
+						disabled={saveDisabled}
+					>
+						{tl('banAppeals.template.languageApply')}
+					</button>
+					<p class="w-full text-xs text-secondary">{tl('banAppeals.template.languageHint')}</p>
+				</div>
+
 				<!-- Sub-tab: which template is being edited. Only the active pane
 				     is mounted, so the preview runs for one buffer at a time. -->
 				<div

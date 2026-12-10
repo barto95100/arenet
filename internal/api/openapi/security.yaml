@@ -456,11 +456,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [formHtml, confirmHtml, successMessage, isDefault]
+                required: [formHtml, confirmHtml, successMessage, language, isDefault]
                 properties:
                   formHtml: { type: string }
                   confirmHtml: { type: string }
                   successMessage: { type: string }
+                  language: { type: string, enum: ["", en, fr], description: "Built-in pages language (#422); empty == en." }
                   isDefault: { type: boolean }
     put:
       summary: Update the ban-appeal form template (#403 P2)
@@ -483,6 +484,7 @@ paths:
                 formHtml: { type: string }
                 confirmHtml: { type: string }
                 successMessage: { type: string }
+                language: { type: string, enum: ["", en, fr], description: "Built-in pages language (#422); omitted/empty == en." }
       responses:
         '200':
           description: Saved (echoes the persisted template).
@@ -490,11 +492,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [formHtml, confirmHtml, successMessage, isDefault]
+                required: [formHtml, confirmHtml, successMessage, language, isDefault]
                 properties:
                   formHtml: { type: string }
                   confirmHtml: { type: string }
                   successMessage: { type: string }
+                  language: { type: string, enum: ["", en, fr], description: "Built-in pages language (#422); empty == en." }
                   isDefault: { type: boolean }
         '400':
           description: Invalid template (missing placeholder, no method=post, or over a size cap).
