@@ -24,6 +24,19 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
   renders a sample error for a custom template so operators can see where it
   lands.
 
+### Security
+
+- **Hardened the ban-appeal pages with response security headers** — every HTML
+  response of the public `/_arenet/ban-appeal` form + confirmation and the
+  operator approve/reject pages now carries a strict `Content-Security-Policy`
+  (`default-src 'none'` with inline styles, `img-src 'self' data: https:`,
+  `form-action 'self'`, `frame-ancestors 'none'`), plus `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. These are
+  defence-in-depth behind the existing sanitizer on the admin-authored template.
+  Scripts remain forbidden (no `script-src`). A custom template using an external
+  web font (via `@font-face`/`@import` from a URL) is blocked by the policy — use
+  system fonts or a `data:` URI; a logo hosted over https is allowed.
+
 ## [2.90.0] - 2026-12-09
 
 ### Added
