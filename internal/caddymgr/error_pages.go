@@ -26,6 +26,7 @@ import (
 
 	"github.com/barto95100/arenet/internal/accessdenied"
 	"github.com/barto95100/arenet/internal/errorvars"
+	"github.com/barto95100/arenet/internal/securityheaders"
 	"github.com/barto95100/arenet/internal/storage"
 )
 
@@ -636,6 +637,55 @@ func routeDefaultErrorPage(templates map[string]storage.ErrorPageTemplate, code 
 	return ""
 }
 
+// errorStaticResponseHeaders builds the static_response `headers` map for an
+// error route. The Content-Type is always present; for the ban 403 (#423) the
+// defence-in-depth headers (CSP + XFO + nosniff + Referrer) are merged in with
+// the given CSP. Other codes keep Content-Type only (follow-up scope).
+func errorStaticResponseHeaders(code int, csp string) map[string]any {
+	h := map[string]any{"Content-Type": []string{"text/html; charset=utf-8"}}
+	if code == 403 {
+		for k, v := range securityheaders.CaddyHeaders(csp) {
+			h[k] = v
+		}
+	}
+	return h
+}
+
+// is403PageCustom reports whether the 403 static_response body for a route comes
+// from operator-supplied content (override, the route's template, or the
+// route-default template) rather than the built-in default. Mirrors the first
+// three layers of resolveErrorPage for code 403.
+func is403PageCustom(route storage.Route, templates map[string]storage.ErrorPageTemplate) bool {
+	if b, ok := route.ErrorPageOverrides[403]; ok && b != "" {
+		return true
+	}
+	if route.ErrorPageTemplateID != "" {
+		if tmpl, ok := templates[route.ErrorPageTemplateID]; ok {
+			if b, ok := tmpl.Pages[403]; ok && b != "" {
+				return true
+			}
+		}
+	}
+	return routeDefaultErrorPage(templates, 403) != ""
+}
+
+// isAccessDeniedCustom reports whether the access-denied (ban) body comes from
+// an operator template rather than the built-in default. Mirrors the first two
+// layers of resolveAccessDeniedBody.
+func isAccessDeniedCustom(route storage.Route, templates map[string]storage.ErrorPageTemplate) bool {
+	if route.ErrorPageTemplateID != "" {
+		if tmpl, ok := templates[route.ErrorPageTemplateID]; ok && tmpl.AccessDenied != "" {
+			return true
+		}
+	}
+	for _, t := range templates {
+		if t.IsRouteDefault && t.AccessDenied != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // buildErrorRoutesForRoute returns the httpRoute entries that
 // should appear under apps.http.servers.<srv>.errors.routes for
 // ONE upstream route's host set. One httpRoute per supported
@@ -682,6 +732,18 @@ func buildErrorRoutesForRoute(route storage.Route, templates map[string]storage.
 		// #367: set the HTML-escaped {arenet.request.*} placeholders on
 		// the Replacer BEFORE static_response expands the body.
 		handle := []map[string]any{{"handler": errorvars.HandlerName}}
+		// #423: the ban 403 page carries the defence-in-depth headers (CSP,
+		// X-Frame-Options, nosniff, Referrer-Policy). The CSP is strict for a
+		// built-in body and relaxed for an operator-custom one; the choice is
+		// made once per 403 route — custom if EITHER the 403 page OR the
+		// access-denied body is custom — so the static_response and the
+		// arenet_access_denied handler emit the SAME value on both paths. Scope
+		// is 403 only (other codes + 429/503 are a follow-up); for them the
+		// static_response keeps its Content-Type-only headers.
+		csp403 := securityheaders.CSPStrict
+		if is403PageCustom(route, templates) || isAccessDeniedCustom(route, templates) {
+			csp403 = securityheaders.CSPRelaxed
+		}
 		// #362: on the 403 route, slot the access-denied handler between
 		// error_vars and static_response. On an active CrowdSec ban it
 		// serves the branded "Accès restreint" body and finalises; on no
@@ -694,15 +756,14 @@ func buildErrorRoutesForRoute(route storage.Route, templates map[string]storage.
 			handle = append(handle, map[string]any{
 				"handler": accessdenied.HandlerName,
 				"body":    adBody,
+				"csp":     csp403,
 			})
 		}
 		handle = append(handle, map[string]any{
 			"handler":     "static_response",
 			"status_code": fmt.Sprintf("%d", code),
-			"headers": map[string]any{
-				"Content-Type": []string{"text/html; charset=utf-8"},
-			},
-			"body": clean,
+			"headers":     errorStaticResponseHeaders(code, csp403),
+			"body":        clean,
 		})
 		out = append(out, httpRoute{
 			Match: []matcherSet{{
