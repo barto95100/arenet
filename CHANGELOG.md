@@ -12,6 +12,24 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+### Security
+
+- **Hardening headers on the remaining error and system pages (#439)** —
+  extending #423, the four defence-in-depth headers (`Content-Security-Policy`,
+  `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`) are now set on every self-rendered HTML page
+  served on proxied hosts: the built-in error pages for 401/404/429/500/502/503/504,
+  the generic fallback page, the unknown-host catch-all 404 and the maintenance
+  503. The CSP is strict for built-in bodies and relaxed for an operator-custom
+  page (external stylesheets, web fonts and images allowed; scripts, plugins and
+  framing still blocked); the strict/relaxed choice comes from the same
+  resolution that selects the body, so the policy always matches what is served.
+  All header values come from the shared `securityheaders` package, so they
+  cannot drift from the ban-appeal and 403 policies. `X-Frame-Options: DENY` is
+  applied uniformly — the maintenance page is intentionally not embeddable. The
+  `Retry-After` header on the maintenance 503 is preserved alongside. 301
+  redirects (no body) and the text/plain forward-auth 503 are out of scope.
+
 ## [2.94.0] - 2026-12-11
 
 ### Changed

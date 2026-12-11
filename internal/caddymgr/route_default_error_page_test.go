@@ -42,7 +42,7 @@ func routeDefaultTemplates() map[string]storage.ErrorPageTemplate {
 
 func TestResolveErrorPage_RouteDefaultApplies(t *testing.T) {
 	route := storage.Route{ID: "r1", Host: "app.local"} // no template chosen
-	got := resolveErrorPage(route, 404, routeDefaultTemplates())
+	got, _ := resolveErrorPage(route, 404, routeDefaultTemplates())
 	if !strings.Contains(got, "BRAND 404") {
 		t.Fatalf("a route with no template must take the flagged default, got:\n%s", got)
 	}
@@ -53,7 +53,7 @@ func TestResolveErrorPage_RouteDefaultApplies(t *testing.T) {
 // out the other six.
 func TestResolveErrorPage_RouteDefaultFallsThroughOnMissingCode(t *testing.T) {
 	route := storage.Route{ID: "r1", Host: "app.local"}
-	got := resolveErrorPage(route, 503, routeDefaultTemplates())
+	got, _ := resolveErrorPage(route, 503, routeDefaultTemplates())
 	if got == "" {
 		t.Fatal("a code the default leaves blank must fall back to Arenet's own page")
 	}
@@ -71,7 +71,7 @@ func TestResolveErrorPage_RouteTemplateBeatsRouteDefault(t *testing.T) {
 	}
 	route := storage.Route{ID: "r1", Host: "app.local", ErrorPageTemplateID: "own"}
 
-	got := resolveErrorPage(route, 404, templates)
+	got, _ := resolveErrorPage(route, 404, templates)
 	if !strings.Contains(got, "OWN 404") {
 		t.Fatalf("the route's own template must win, got:\n%s", got)
 	}
@@ -83,7 +83,7 @@ func TestResolveErrorPage_OverrideBeatsEverything(t *testing.T) {
 		ID: "r1", Host: "app.local",
 		ErrorPageOverrides: map[int]string{404: "<html>OVERRIDE</html>"},
 	}
-	got := resolveErrorPage(route, 404, routeDefaultTemplates())
+	got, _ := resolveErrorPage(route, 404, routeDefaultTemplates())
 	if !strings.Contains(got, "OVERRIDE") {
 		t.Fatalf("a per-route override must win, got:\n%s", got)
 	}
@@ -100,7 +100,7 @@ func TestResolveErrorPage_CatchallFlagDoesNotAffectRoutes(t *testing.T) {
 		},
 	}
 	route := storage.Route{ID: "r1", Host: "app.local"}
-	got := resolveErrorPage(route, 404, templates)
+	got, _ := resolveErrorPage(route, 404, templates)
 	if strings.Contains(got, "CATCHALL ONLY") {
 		t.Fatal("the catch-all flag must not apply to routes; that is what isRouteDefault is for")
 	}
@@ -111,7 +111,7 @@ func TestResolveErrorPage_CatchallFlagDoesNotAffectRoutes(t *testing.T) {
 
 // And conversely: a route default must not become the catch-all body.
 func TestResolveCatchallBody_RouteDefaultFlagIsNotEnough(t *testing.T) {
-	body := resolveCatchallBody(routeDefaultTemplates())
+	body, _ := resolveCatchallBody(routeDefaultTemplates())
 	if strings.Contains(body, "BRAND 404") {
 		t.Fatal("isRouteDefault must not make a template the catch-all body")
 	}

@@ -238,11 +238,14 @@ func buildMaintenanceBody(pageHTML string, retryAfter int, message string) strin
 // (error_pages.go:404), collapsed to two tiers since there is only
 // one global maintenance page (no per-route override, no template
 // catalogue) per the Task 2 storage shape.
-func resolveMaintenancePage(storedHTML string) string {
+// The returned bool is true when the operator has stored a custom global
+// maintenance page (custom), false when the branded default is used, so the
+// caller picks the 503 CSP from the same resolution that chose the body (#439).
+func resolveMaintenancePage(storedHTML string) (string, bool) {
 	if storedHTML != "" {
-		return SanitizeErrorPageBody(storedHTML)
+		return SanitizeErrorPageBody(storedHTML), true
 	}
-	return arenetDefaultMaintenancePage
+	return arenetDefaultMaintenancePage, false
 }
 
 // arenetDefaultMaintenancePage is the branded default served when the
@@ -380,6 +383,12 @@ type maintenanceWindow struct {
 	body              string
 	retryAfterSeconds int
 	metricsHandler    map[string]any
+
+	// csp is the Content-Security-Policy for the 503 body (#439): relaxed when
+	// the operator stored a custom global maintenance page, strict otherwise.
+	// Resolved at open time from the same resolveMaintenancePage call that
+	// produced the body, so the policy matches what is served.
+	csp string
 }
 
 // openMaintenanceWindow returns nil for every route that is not in
@@ -400,6 +409,7 @@ func openMaintenanceWindow(
 	if msg == "" {
 		msg = globalMessage
 	}
+	pageHTML, pageCustom := resolveMaintenancePage(globalPageHTML)
 	return &maintenanceWindow{
 		routeID:                 r.ID,
 		hosts:                   r.AllHosts(),
@@ -409,12 +419,13 @@ func openMaintenanceWindow(
 		tlsEnabled:              r.TLSEnabled,
 		httpCarriesRedirectOnly: r.TLSEnabled && r.RedirectToHTTPS,
 		body: buildMaintenanceBody(
-			resolveMaintenancePage(globalPageHTML),
+			pageHTML,
 			r.MaintenanceConfig.RetryAfterSeconds,
 			msg,
 		),
 		retryAfterSeconds: r.MaintenanceConfig.RetryAfterSeconds,
 		metricsHandler:    metricsHandler,
+		csp:               cspForCustom(pageCustom),
 	}
 }
 
@@ -489,9 +500,11 @@ func gateRoutesBehindBypass(routes []httpRoute, from int, bypassIPs []string) []
 // with the same handler, and the two routes are mutually exclusive by
 // matcher, so a request is counted exactly once.
 func buildMaintenance503Route(w *maintenanceWindow) httpRoute {
-	headers := map[string]any{
-		"Content-Type": []string{"text/html; charset=utf-8"},
-	}
+	// #439: the maintenance 503 carries the four hardening headers, DENY like
+	// every other page (not embeddable, per the Option A arbitration). The
+	// Retry-After header, when set, is merged in alongside them — it is not
+	// dropped by the hardening.
+	headers := errorStaticResponseHeaders(w.csp)
 	if w.retryAfterSeconds > 0 {
 		headers["Retry-After"] = []string{strconv.Itoa(w.retryAfterSeconds)}
 	}
