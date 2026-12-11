@@ -137,6 +137,10 @@
 	// Language of the BUILT-IN pages (#422). '' is treated as 'en' by the
 	// server; normalize to 'en' on load so the <select> binds cleanly.
 	let tplLanguage = $state<BanAppealLanguage>('en');
+	// Last language persisted by the server, mirrored from every echo. The
+	// "Apply language" button is disabled while the <select> still matches it
+	// (no pending change), so it only acts on a real change.
+	let savedLanguage = $state<BanAppealLanguage>('en');
 	let tplSaving = $state(false);
 	let resetOpen = $state(false);
 	let resetConfirmOpen = $state(false);
@@ -157,6 +161,9 @@
 	const saveDisabled = $derived(
 		tplSaving || missingPlaceholders.length > 0 || missingMethodPost
 	);
+	// The language is unchanged while the <select> matches the last persisted
+	// value — the Apply button stays disabled until the operator picks another.
+	const languageUnchanged = $derived(tplLanguage === savedLanguage);
 
 	async function loadTemplate() {
 		tplLoading = true;
@@ -167,6 +174,7 @@
 			tplConfirmHtml = cfg.confirmHtml;
 			tplSuccessMessage = cfg.successMessage;
 			tplLanguage = cfg.language === 'fr' ? 'fr' : 'en';
+			savedLanguage = tplLanguage;
 			tplLoaded = true;
 		} catch (e) {
 			tplLoadError = serverErrorMessage(e);
@@ -189,6 +197,7 @@
 		tplConfirmHtml = cfg.confirmHtml;
 		tplSuccessMessage = cfg.successMessage;
 		tplLanguage = cfg.language === 'fr' ? 'fr' : 'en';
+		savedLanguage = tplLanguage;
 		pushToast(tl(toastKey), 'success');
 	}
 
@@ -209,7 +218,7 @@
 	// savable (valid or default) so it never rejects on a half-written custom
 	// template; the operator saves the template first in that case.
 	async function saveLanguage() {
-		if (saveDisabled) return;
+		if (saveDisabled || languageUnchanged) return;
 		tplSaving = true;
 		try {
 			await putAll(tplHtml, tplConfirmHtml, 'banAppeals.template.languageSaved');
@@ -381,13 +390,13 @@
 							<option value="fr">{tl('banAppeals.template.languageFr')}</option>
 						</select>
 					</label>
-					<button
-						class="rounded-md bg-accent px-3 py-1.5 text-sm text-on-accent disabled:opacity-50"
+					<Button
+						variant="secondary"
 						onclick={saveLanguage}
-						disabled={saveDisabled}
+						disabled={saveDisabled || languageUnchanged}
 					>
 						{tl('banAppeals.template.languageApply')}
-					</button>
+					</Button>
 					<p class="w-full text-xs text-secondary">{tl('banAppeals.template.languageHint')}</p>
 				</div>
 
