@@ -12,6 +12,18 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+### Changed
+
+- **Ban-appeal control-character reject now re-renders the form (#429)** — a
+  submission whose message carries a disallowed control character is no longer
+  answered with a dead-end 400 page. It now re-renders the appeal form through
+  the same path as a CAPTCHA miss or an empty message: status 200, a fresh
+  challenge, the inline note "Your message contained characters that are not
+  allowed. Please use plain text.", and nothing persisted. The visitor's text
+  is echoed back with the control characters stripped (and HTML-escaped), so
+  they keep the rest and can retry. The reject is reached only after a valid
+  CAPTCHA, so it reveals nothing new about CAPTCHA validity.
+
 ## [2.93.1] - 2026-12-11
 
 ### Fixed
