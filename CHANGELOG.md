@@ -24,6 +24,21 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
   they keep the rest and can retry. The reject is reached only after a valid
   CAPTCHA, so it reveals nothing new about CAPTCHA validity.
 
+### Security
+
+- **Hardening headers on the ban 403 page (#423)** — the 403 "access denied"
+  page served by Caddy (both the generic 403 and the branded CrowdSec "Accès
+  restreint" page) now carries `Content-Security-Policy`, `X-Frame-Options:
+  DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`,
+  closing the gap with the ban-appeal pages (v2.91.0). The CSP is strict for the
+  built-in pages (identical to the ban-appeal policy) and relaxed for an
+  operator-custom error body (external stylesheets, web fonts and images
+  allowed; scripts, plugins and framing still blocked), so an existing custom
+  403 page does not break. The header values live in one shared place, so the
+  ban-appeal and error-page policies cannot drift. Scope is the 403 page only;
+  the 429 (throttle) and 503 (maintenance) pages share the same gap and are
+  tracked separately.
+
 ## [2.93.1] - 2026-12-11
 
 ### Fixed

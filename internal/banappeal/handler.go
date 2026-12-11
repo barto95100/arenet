@@ -34,6 +34,8 @@ import (
 
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
+
+	"github.com/barto95100/arenet/internal/securityheaders"
 )
 
 const (
@@ -474,24 +476,13 @@ func setNoStore(w http.ResponseWriter) {
 // (@font-face/@import from a URL) is blocked — operators must use system fonts
 // or a data: URI font. The built-in pages and the documented example templates
 // use system fonts only, so nothing shipped is affected.
-const (
-	banAppealCSP = "default-src 'none'; style-src 'unsafe-inline'; " +
-		"img-src 'self' data: https:; form-action 'self'; " +
-		"base-uri 'none'; frame-ancestors 'none'"
-	banAppealFrameOptions  = "DENY"
-	banAppealContentTypeNO = "nosniff"
-	banAppealReferrer      = "no-referrer"
-)
-
 // setSecurityHeaders posts the defence-in-depth headers. Called from writeHTML
 // so no response path (form, confirmation, neutral error, resolve pages) can
-// forget them. Must run before WriteHeader.
+// forget them. Must run before WriteHeader. The built-in pages use the strict
+// CSP; the values live in internal/securityheaders, shared with the Caddy-served
+// ban 403 pages so the two policies cannot silently diverge (#423).
 func setSecurityHeaders(w http.ResponseWriter) {
-	h := w.Header()
-	h.Set("Content-Security-Policy", banAppealCSP)
-	h.Set("X-Frame-Options", banAppealFrameOptions)
-	h.Set("X-Content-Type-Options", banAppealContentTypeNO)
-	h.Set("Referrer-Policy", banAppealReferrer)
+	securityheaders.Apply(w.Header(), securityheaders.CSPStrict)
 }
 
 func writeHTML(w http.ResponseWriter, status int, body string) {
