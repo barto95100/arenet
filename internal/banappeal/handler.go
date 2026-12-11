@@ -210,14 +210,18 @@ func (h *Handler) serveSubmit(w http.ResponseWriter, r *http.Request, ip string,
 		return nil
 	}
 
-	// Message: plain text only. Control chars (except newline/tab) are a hard
-	// reject (400 + friendly message, Q4) — not silently cleaned, so the user
-	// knows why and the operator never sees a silently-mangled message. The
-	// length cap (maxMessageChars) IS a silent truncation (length, not content).
+	// Message: plain text only. Control chars (except newline/tab) are rejected
+	// (#429) through the SAME non-oracular path as a CAPTCHA miss or an empty
+	// message (rejectForm): status 200, a fresh challenge, an inline note, and
+	// NOTHING persisted. The echo is cleaned (prefillMessage strips the control
+	// runes) so the visitor keeps the rest of their text and can retry. The
+	// reject is reached only AFTER a valid CAPTCHA (like the empty-message
+	// reject), so the note reveals nothing new about CAPTCHA validity. The
+	// length cap (maxMessageChars) is still a silent truncation (length, not
+	// content).
 	msg := r.PostForm.Get(FieldMessage)
 	if hasDisallowedControl(msg) {
-		slog.Info("ban-appeal: submission rejected", slog.String("client_ip", ip), slog.String("reason", "control_chars"))
-		writeNeutral(w, http.StatusBadRequest, lang, s.messageControlChars)
+		h.rejectForm(w, r, store, ip, tpl, lang, "control_chars", s.messageControlChars)
 		return nil
 	}
 	// Empty (or whitespace-only after trim) message is rejected AFTER the CAPTCHA
