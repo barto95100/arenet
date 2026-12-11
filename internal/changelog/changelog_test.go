@@ -35,6 +35,7 @@ const changelogPath = "../../CHANGELOG.md"
 // matching heading + link to CHANGELOG.md — the same discipline CONTRIBUTING.md
 // documents, now enforced: dropping a release fails this test.
 var backfilledReleases = []string{
+	"2.94.0",
 	"2.93.1",
 	"2.93.0",
 	"2.92.0",
