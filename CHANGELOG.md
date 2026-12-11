@@ -12,6 +12,8 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+## [2.95.0] - 2026-12-11
+
 ### Security
 
 - **Hardening headers on the remaining error and system pages (#439)** —
@@ -524,7 +526,8 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
   collapsed rows before the counted table)
   ([#352](https://github.com/barto95100/arenet/pull/352)).
 
-[Unreleased]: https://github.com/barto95100/arenet/compare/v2.94.0...HEAD
+[Unreleased]: https://github.com/barto95100/arenet/compare/v2.95.0...HEAD
+[2.95.0]: https://github.com/barto95100/arenet/compare/v2.94.0...v2.95.0
 [2.94.0]: https://github.com/barto95100/arenet/compare/v2.93.1...v2.94.0
 [2.93.1]: https://github.com/barto95100/arenet/compare/v2.93.0...v2.93.1
 [2.93.0]: https://github.com/barto95100/arenet/compare/v2.92.0...v2.93.0
