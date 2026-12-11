@@ -46,6 +46,8 @@ import (
 
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
+
+	"github.com/barto95100/arenet/internal/securityheaders"
 )
 
 const (
@@ -124,6 +126,13 @@ func init() {
 type Handler struct {
 	// Body is the sanitized, contact-resolved access-denied template.
 	Body string `json:"body,omitempty"`
+
+	// CSP is the Content-Security-Policy value to post on the ban 403 page
+	// (#423). caddymgr emits securityheaders.CSPStrict for a built-in body and
+	// CSPRelaxed for an operator-custom one, matching the value the sibling
+	// static_response carries on the same 403 route. Empty falls back to the
+	// strict policy so a hand-written or legacy config is never left unhardened.
+	CSP string `json:"csp,omitempty"`
 }
 
 // CaddyModule returns the module info. Value receiver: Caddy calls this
@@ -170,6 +179,11 @@ func (h *Handler) ServeHTTP(
 		body = repl.ReplaceKnown(body, "")
 	}
 
+	csp := h.CSP
+	if csp == "" {
+		csp = securityheaders.CSPStrict
+	}
+	securityheaders.Apply(w.Header(), csp)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusForbidden)
 	_, _ = io.WriteString(w, body)

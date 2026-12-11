@@ -26,6 +26,8 @@ import (
 
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
+
+	"github.com/barto95100/arenet/internal/securityheaders"
 )
 
 // fakeLookup is the injected ActiveBanLookup. It records how many times
@@ -99,6 +101,51 @@ func TestG_access_denied_triggers_on_crowdsec_ban(t *testing.T) {
 	}
 	if !strings.Contains(body, "ip=203.0.113.7") {
 		t.Errorf("rendered body missing the banned IP; got:\n%s", body)
+	}
+}
+
+// TestG_access_denied_sets_security_headers — the ban 403 page posts the four
+// hardening headers (#423), with the configured CSP (here relaxed), so a banned
+// client is not served a less-hardened page than the sibling static_response.
+func TestG_access_denied_sets_security_headers(t *testing.T) {
+	fl := &fakeLookup{found: true, ban: BanInfo{Scenario: "x", ExpiresAt: time.Now().Add(time.Hour)}}
+	installLookup(t, fl)
+
+	h := &Handler{Body: `<h1>restricted</h1>`, CSP: securityheaders.CSPRelaxed}
+	rec := httptest.NewRecorder()
+	called := false
+	if err := h.ServeHTTP(rec, newReq("203.0.113.7:51000"), recNext(&called)); err != nil {
+		t.Fatalf("ServeHTTP: %v", err)
+	}
+	hd := rec.Header()
+	if got := hd.Get(securityheaders.HeaderCSP); got != securityheaders.CSPRelaxed {
+		t.Errorf("CSP = %q; want the configured relaxed policy", got)
+	}
+	if got := hd.Get(securityheaders.HeaderFrameOptions); got != securityheaders.FrameOptions {
+		t.Errorf("X-Frame-Options = %q; want %q", got, securityheaders.FrameOptions)
+	}
+	if got := hd.Get(securityheaders.HeaderContentTypeOptions); got != securityheaders.ContentTypeOptions {
+		t.Errorf("X-Content-Type-Options = %q; want %q", got, securityheaders.ContentTypeOptions)
+	}
+	if got := hd.Get(securityheaders.HeaderReferrer); got != securityheaders.Referrer {
+		t.Errorf("Referrer-Policy = %q; want %q", got, securityheaders.Referrer)
+	}
+}
+
+// TestG_access_denied_csp_defaults_strict — an empty CSP config falls back to
+// the strict policy, so a legacy/hand-written config is never left unhardened.
+func TestG_access_denied_csp_defaults_strict(t *testing.T) {
+	fl := &fakeLookup{found: true, ban: BanInfo{Scenario: "x", ExpiresAt: time.Now().Add(time.Hour)}}
+	installLookup(t, fl)
+
+	h := &Handler{Body: `<h1>restricted</h1>`} // CSP unset
+	rec := httptest.NewRecorder()
+	called := false
+	if err := h.ServeHTTP(rec, newReq("203.0.113.7:51000"), recNext(&called)); err != nil {
+		t.Fatalf("ServeHTTP: %v", err)
+	}
+	if got := rec.Header().Get(securityheaders.HeaderCSP); got != securityheaders.CSPStrict {
+		t.Errorf("CSP = %q; want strict fallback", got)
 	}
 }
 
