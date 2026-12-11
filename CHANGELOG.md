@@ -12,6 +12,18 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+## [2.93.1] - 2026-12-11
+
+### Fixed
+
+- **Ban-appeal "Apply language" button rendered as plain text (#435)** — in
+  Security → Ban appeals → Custom form, the button controlling the built-in
+  pages language (#422) used undefined Tailwind utilities and carried no border
+  class, so it painted as unframed plain text instead of a button. It now uses
+  the shared secondary button style (visible outline, distinct disabled state)
+  and is disabled until the selected language actually differs from the saved
+  one. UI-only; no API or built-in-page rendering change.
+
 ## [2.93.0] - 2026-12-10
 
 ### Added
@@ -465,7 +477,8 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
   collapsed rows before the counted table)
   ([#352](https://github.com/barto95100/arenet/pull/352)).
 
-[Unreleased]: https://github.com/barto95100/arenet/compare/v2.93.0...HEAD
+[Unreleased]: https://github.com/barto95100/arenet/compare/v2.93.1...HEAD
+[2.93.1]: https://github.com/barto95100/arenet/compare/v2.93.0...v2.93.1
 [2.93.0]: https://github.com/barto95100/arenet/compare/v2.92.0...v2.93.0
 [2.92.0]: https://github.com/barto95100/arenet/compare/v2.91.0...v2.92.0
 [2.91.0]: https://github.com/barto95100/arenet/compare/v2.90.0...v2.91.0
