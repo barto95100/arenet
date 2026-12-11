@@ -506,18 +506,21 @@ const arenetDefaultAccessDeniedPage = `<!doctype html>
 // and sanitizes (SanitizeErrorPageBody). There is no per-route override
 // layer for access-denied — it is a template-level field only (#362
 // scope lock).
-func resolveAccessDeniedBody(route storage.Route, templates map[string]storage.ErrorPageTemplate) string {
+// The returned bool is true when the body comes from an operator template
+// (custom) rather than the built-in default, so the caller can pick the CSP
+// from the same resolution that chose the body — no parallel predicate.
+func resolveAccessDeniedBody(route storage.Route, templates map[string]storage.ErrorPageTemplate) (string, bool) {
 	if route.ErrorPageTemplateID != "" {
 		if tmpl, ok := templates[route.ErrorPageTemplateID]; ok && tmpl.AccessDenied != "" {
-			return tmpl.AccessDenied
+			return tmpl.AccessDenied, true
 		}
 	}
 	for _, t := range templates {
 		if t.IsRouteDefault && t.AccessDenied != "" {
-			return t.AccessDenied
+			return t.AccessDenied, true
 		}
 	}
-	return arenetDefaultAccessDeniedPage
+	return arenetDefaultAccessDeniedPage, false
 }
 
 // postSanitize re-prepends the `<!doctype html>` declaration
@@ -559,20 +562,23 @@ func postSanitize(s string) string {
 // The templates map is the same one buildConfigJSON already builds
 // from storage.ListErrorPageTemplates; resolveCatchallBody just
 // re-uses it to keep the storage read count at one per reload.
-func resolveCatchallBody(templates map[string]storage.ErrorPageTemplate) string {
+// The returned bool is true when the body comes from a catch-all-default
+// template (custom) rather than the built-in 404, so the caller picks the CSP
+// from the same resolution that chose the body.
+func resolveCatchallBody(templates map[string]storage.ErrorPageTemplate) (string, bool) {
 	for _, t := range templates {
 		if !t.IsCatchallDefault {
 			continue
 		}
 		if body, ok := t.Pages[404]; ok && body != "" {
-			return SanitizeErrorPageBody(body)
+			return SanitizeErrorPageBody(body), true
 		}
 		break
 	}
 	if body, ok := arenetDefaultErrorPages[404]; ok && body != "" {
-		return body
+		return body, false
 	}
-	return ""
+	return "", false
 }
 
 // resolveErrorPage returns the HTML body to emit for the given
@@ -586,14 +592,20 @@ func resolveCatchallBody(templates map[string]storage.ErrorPageTemplate) string 
 // Route.ErrorPageTemplateID (template deleted) is treated as if
 // the route had no template ref : layer 2 falls through to
 // layer 3 (built-in default).
-func resolveErrorPage(route storage.Route, code int, templates map[string]storage.ErrorPageTemplate) string {
+// The returned bool is true when the body comes from operator content (the
+// per-route override, the route's template or the route-default template —
+// layers 1-3) rather than the built-in default (layer 4). The caller picks the
+// CSP (strict vs relaxed) from this SAME value, so the policy always matches
+// the body that is actually served; there is no second predicate to drift (the
+// #423 is403PageCustom / isAccessDeniedCustom helpers were removed for #439).
+func resolveErrorPage(route storage.Route, code int, templates map[string]storage.ErrorPageTemplate) (string, bool) {
 	if body, ok := route.ErrorPageOverrides[code]; ok && body != "" {
-		return body
+		return body, true
 	}
 	if route.ErrorPageTemplateID != "" {
 		if tmpl, ok := templates[route.ErrorPageTemplateID]; ok {
 			if body, ok := tmpl.Pages[code]; ok && body != "" {
-				return body
+				return body, true
 			}
 		}
 	}
@@ -607,12 +619,12 @@ func resolveErrorPage(route storage.Route, code int, templates map[string]storag
 	// branded set), and merging them would have changed behaviour under
 	// existing installations without anyone asking.
 	if body := routeDefaultErrorPage(templates, code); body != "" {
-		return body
+		return body, true
 	}
 	if body, ok := arenetDefaultErrorPages[code]; ok && body != "" {
-		return body
+		return body, false
 	}
-	return ""
+	return "", false
 }
 
 // routeDefaultErrorPage returns the body for code from the template the
@@ -637,53 +649,35 @@ func routeDefaultErrorPage(templates map[string]storage.ErrorPageTemplate, code 
 	return ""
 }
 
-// errorStaticResponseHeaders builds the static_response `headers` map for an
-// error route. The Content-Type is always present; for the ban 403 (#423) the
-// defence-in-depth headers (CSP + XFO + nosniff + Referrer) are merged in with
-// the given CSP. Other codes keep Content-Type only (follow-up scope).
-func errorStaticResponseHeaders(code int, csp string) map[string]any {
+// errorStaticResponseHeaders builds the static_response `headers` map for a
+// self-rendered HTML error / system page. The Content-Type is always present;
+// the four defence-in-depth headers (CSP + XFO + nosniff + Referrer) are always
+// merged in with the given CSP. #439 generalised this from the ban-403-only
+// scope of #423 to every built-in error page, the generic fallback, the
+// unknown-host catch-all 404 and the maintenance 503. The caller merges any
+// extra header it needs (e.g. Retry-After on the maintenance 503) into the
+// returned map afterwards.
+func errorStaticResponseHeaders(csp string) map[string]any {
 	h := map[string]any{"Content-Type": []string{"text/html; charset=utf-8"}}
-	if code == 403 {
-		for k, v := range securityheaders.CaddyHeaders(csp) {
-			h[k] = v
-		}
+	for k, v := range securityheaders.CaddyHeaders(csp) {
+		h[k] = v
 	}
 	return h
 }
 
-// is403PageCustom reports whether the 403 static_response body for a route comes
-// from operator-supplied content (override, the route's template, or the
-// route-default template) rather than the built-in default. Mirrors the first
-// three layers of resolveErrorPage for code 403.
-func is403PageCustom(route storage.Route, templates map[string]storage.ErrorPageTemplate) bool {
-	if b, ok := route.ErrorPageOverrides[403]; ok && b != "" {
-		return true
+// cspForCustom returns the Content-Security-Policy for a page body: the relaxed
+// policy for an operator-custom body (the error-page sanitizer lets it pull
+// external stylesheets, web fonts and images), the strict policy otherwise.
+// Single chokepoint so every emitter (error chain, catch-all, maintenance)
+// maps the same custom flag to the same policy — the `custom` flag itself comes
+// from the SAME resolver that chose the body (resolveErrorPage /
+// resolveAccessDeniedBody / resolveCatchallBody / resolveMaintenancePage), so
+// the CSP can never disagree with what is actually served.
+func cspForCustom(custom bool) string {
+	if custom {
+		return securityheaders.CSPRelaxed
 	}
-	if route.ErrorPageTemplateID != "" {
-		if tmpl, ok := templates[route.ErrorPageTemplateID]; ok {
-			if b, ok := tmpl.Pages[403]; ok && b != "" {
-				return true
-			}
-		}
-	}
-	return routeDefaultErrorPage(templates, 403) != ""
-}
-
-// isAccessDeniedCustom reports whether the access-denied (ban) body comes from
-// an operator template rather than the built-in default. Mirrors the first two
-// layers of resolveAccessDeniedBody.
-func isAccessDeniedCustom(route storage.Route, templates map[string]storage.ErrorPageTemplate) bool {
-	if route.ErrorPageTemplateID != "" {
-		if tmpl, ok := templates[route.ErrorPageTemplateID]; ok && tmpl.AccessDenied != "" {
-			return true
-		}
-	}
-	for _, t := range templates {
-		if t.IsRouteDefault && t.AccessDenied != "" {
-			return true
-		}
-	}
-	return false
+	return securityheaders.CSPStrict
 }
 
 // buildErrorRoutesForRoute returns the httpRoute entries that
@@ -724,7 +718,7 @@ func buildErrorRoutesForRoute(route storage.Route, templates map[string]storage.
 
 	out := make([]httpRoute, 0, len(storage.SupportedErrorStatusCodes)+1)
 	for _, code := range storage.SupportedErrorStatusCodes {
-		body := resolveErrorPage(route, code, templates)
+		body, custom := resolveErrorPage(route, code, templates)
 		if body == "" {
 			continue
 		}
@@ -732,18 +726,14 @@ func buildErrorRoutesForRoute(route storage.Route, templates map[string]storage.
 		// #367: set the HTML-escaped {arenet.request.*} placeholders on
 		// the Replacer BEFORE static_response expands the body.
 		handle := []map[string]any{{"handler": errorvars.HandlerName}}
-		// #423: the ban 403 page carries the defence-in-depth headers (CSP,
-		// X-Frame-Options, nosniff, Referrer-Policy). The CSP is strict for a
-		// built-in body and relaxed for an operator-custom one; the choice is
-		// made once per 403 route — custom if EITHER the 403 page OR the
-		// access-denied body is custom — so the static_response and the
-		// arenet_access_denied handler emit the SAME value on both paths. Scope
-		// is 403 only (other codes + 429/503 are a follow-up); for them the
-		// static_response keeps its Content-Type-only headers.
-		csp403 := securityheaders.CSPStrict
-		if is403PageCustom(route, templates) || isAccessDeniedCustom(route, templates) {
-			csp403 = securityheaders.CSPRelaxed
-		}
+		// #423/#439: every built-in error page carries the defence-in-depth
+		// headers (CSP, X-Frame-Options, nosniff, Referrer-Policy). The CSP is
+		// strict for a built-in body and relaxed for an operator-custom one, the
+		// custom flag coming from the SAME resolveErrorPage call that chose the
+		// body (no parallel predicate). #439 extended this from the 403-only
+		// scope of #423 to every code; XFO stays DENY uniformly (no error page
+		// is embeddable).
+		csp := cspForCustom(custom)
 		// #362: on the 403 route, slot the access-denied handler between
 		// error_vars and static_response. On an active CrowdSec ban it
 		// serves the branded "Accès restreint" body and finalises; on no
@@ -751,18 +741,25 @@ func buildErrorRoutesForRoute(route storage.Route, templates map[string]storage.
 		// Contact is resolved at EMIT (ResolveContact) before sanitize —
 		// see the accessdenied.Handler doc for why not at runtime.
 		if code == 403 {
-			adBody := SanitizeErrorPageBody(accessdenied.ResolveContact(
-				resolveAccessDeniedBody(route, templates), contactEmail, contactFormURL))
+			adBody, adCustom := resolveAccessDeniedBody(route, templates)
+			// The 403 route's CSP is relaxed if EITHER the 403 page OR the
+			// access-denied body is custom, so the static_response and the
+			// arenet_access_denied handler emit the SAME value on both paths.
+			if adCustom {
+				csp = securityheaders.CSPRelaxed
+			}
+			cleanAD := SanitizeErrorPageBody(accessdenied.ResolveContact(
+				adBody, contactEmail, contactFormURL))
 			handle = append(handle, map[string]any{
 				"handler": accessdenied.HandlerName,
-				"body":    adBody,
-				"csp":     csp403,
+				"body":    cleanAD,
+				"csp":     csp,
 			})
 		}
 		handle = append(handle, map[string]any{
 			"handler":     "static_response",
 			"status_code": fmt.Sprintf("%d", code),
-			"headers":     errorStaticResponseHeaders(code, csp403),
+			"headers":     errorStaticResponseHeaders(csp),
 			"body":        clean,
 		})
 		out = append(out, httpRoute{
@@ -791,10 +788,10 @@ func buildErrorRoutesForRoute(route storage.Route, templates map[string]storage.
 			{
 				"handler":     "static_response",
 				"status_code": "{http.error.status_code}",
-				"headers": map[string]any{
-					"Content-Type": []string{"text/html; charset=utf-8"},
-				},
-				"body": arenetGenericErrorPage,
+				// #439: the generic fallback always serves the built-in
+				// arenetGenericErrorPage, so its CSP is always strict.
+				"headers": errorStaticResponseHeaders(securityheaders.CSPStrict),
+				"body":    arenetGenericErrorPage,
 			},
 		},
 	})

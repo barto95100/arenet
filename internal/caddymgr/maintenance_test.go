@@ -462,7 +462,8 @@ func TestBuildMaintenanceBody_RetryLine_ZeroOmitsTheWholeParagraph(t *testing.T)
 // it directly rather than only on a synthetic body with the sentinel in
 // it.
 func TestDefaultMaintenancePage_RendersDurationInWords(t *testing.T) {
-	got := buildMaintenanceBody(resolveMaintenancePage(""), 86400, "")
+	page, _ := resolveMaintenancePage("")
+	got := buildMaintenanceBody(page, 86400, "")
 	if !strings.Contains(got, "Retry in 1 day") {
 		t.Errorf("default page does not state the duration in words; body=%q", got)
 	}
@@ -480,7 +481,8 @@ func TestDefaultMaintenancePage_RendersDurationInWords(t *testing.T) {
 }
 
 func TestDefaultMaintenancePage_ZeroRetryHasNoRetryLineAndNoRefresh(t *testing.T) {
-	got := buildMaintenanceBody(resolveMaintenancePage(""), 0, "")
+	page, _ := resolveMaintenancePage("")
+	got := buildMaintenanceBody(page, 0, "")
 	if strings.Contains(got, "Retry in") {
 		t.Errorf("default page states a retry with no Retry-After set; body=%q", got)
 	}

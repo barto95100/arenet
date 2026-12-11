@@ -4402,7 +4402,7 @@ func forwardAuthDial(raw string) string {
 // enable_hard_fails stays false, so a LAPI outage still cannot turn
 // this into a wall: unresolvable means allowed, and the 404 comes back.
 func catchAllRoute(templates map[string]storage.ErrorPageTemplate, crowdSec bool) httpRoute {
-	body := resolveCatchallBody(templates)
+	body, custom := resolveCatchallBody(templates)
 	handle := make([]map[string]any, 0, 3)
 	if crowdSec {
 		handle = append(handle, map[string]any{"handler": "crowdsec"})
@@ -4413,13 +4413,15 @@ func catchAllRoute(templates map[string]storage.ErrorPageTemplate, crowdSec bool
 	// before static_response) for {arenet.request.host|path} to resolve
 	// — otherwise they render as literal tokens on a catch-all 404.
 	handle = append(handle, map[string]any{"handler": errorvars.HandlerName})
+	// #439: the unknown-host 404 carries the four hardening headers like every
+	// other error page. The custom flag comes from the same resolveCatchallBody
+	// call that chose the body: relaxed for a catch-all-default template body,
+	// strict for the built-in 404.
 	handle = append(handle, map[string]any{
 		"handler":     "static_response",
 		"status_code": 404,
-		"headers": map[string]any{
-			"Content-Type": []string{"text/html; charset=utf-8"},
-		},
-		"body": body,
+		"headers":     errorStaticResponseHeaders(cspForCustom(custom)),
+		"body":        body,
 	})
 	return httpRoute{Handle: handle}
 }

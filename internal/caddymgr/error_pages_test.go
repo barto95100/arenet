@@ -41,7 +41,7 @@ func TestResolveErrorPage_OverrideWinsOverTemplate(t *testing.T) {
 		ErrorPageTemplateID: "t1",
 		ErrorPageOverrides:  map[int]string{403: "<h1>override-403</h1>"},
 	}
-	got := resolveErrorPage(route, 403, templates)
+	got, _ := resolveErrorPage(route, 403, templates)
 	if got != "<h1>override-403</h1>" {
 		t.Errorf("override layer should win ; got %q", got)
 	}
@@ -52,7 +52,7 @@ func TestResolveErrorPage_TemplateWinsOverDefault(t *testing.T) {
 		"t1": {ID: "t1", Pages: map[int]string{403: "<h1>template-403</h1>"}},
 	}
 	route := storage.Route{ErrorPageTemplateID: "t1"}
-	got := resolveErrorPage(route, 403, templates)
+	got, _ := resolveErrorPage(route, 403, templates)
 	if got != "<h1>template-403</h1>" {
 		t.Errorf("template layer should win over default ; got %q", got)
 	}
@@ -60,7 +60,7 @@ func TestResolveErrorPage_TemplateWinsOverDefault(t *testing.T) {
 
 func TestResolveErrorPage_DefaultUsedWhenNothingConfigured(t *testing.T) {
 	route := storage.Route{}
-	got := resolveErrorPage(route, 403, nil)
+	got, _ := resolveErrorPage(route, 403, nil)
 	if !strings.Contains(got, "Forbidden") {
 		t.Errorf("expected built-in default for 403 ; got %q", got)
 	}
@@ -69,7 +69,7 @@ func TestResolveErrorPage_DefaultUsedWhenNothingConfigured(t *testing.T) {
 func TestResolveErrorPage_DanglingTemplateRefFallsBackToDefault(t *testing.T) {
 	route := storage.Route{ErrorPageTemplateID: "deleted-template"}
 	// Empty templates map → ref dangles → should return default.
-	got := resolveErrorPage(route, 404, map[string]storage.ErrorPageTemplate{})
+	got, _ := resolveErrorPage(route, 404, map[string]storage.ErrorPageTemplate{})
 	if !strings.Contains(got, "Not Found") {
 		t.Errorf("dangling ref should fall back to default ; got %q", got)
 	}
@@ -86,7 +86,7 @@ func TestResolveErrorPage_EmptyOverrideFallsThroughToTemplate(t *testing.T) {
 		ErrorPageTemplateID: "t1",
 		ErrorPageOverrides:  map[int]string{403: ""},
 	}
-	got := resolveErrorPage(route, 403, templates)
+	got, _ := resolveErrorPage(route, 403, templates)
 	if got != "<h1>template-403</h1>" {
 		t.Errorf("empty override should fall through to template ; got %q", got)
 	}
@@ -94,7 +94,7 @@ func TestResolveErrorPage_EmptyOverrideFallsThroughToTemplate(t *testing.T) {
 
 func TestResolveErrorPage_UnsupportedCodeReturnsEmpty(t *testing.T) {
 	route := storage.Route{}
-	got := resolveErrorPage(route, 418, nil)
+	got, _ := resolveErrorPage(route, 418, nil)
 	if got != "" {
 		t.Errorf("unsupported code should return empty ; got %q", got)
 	}
