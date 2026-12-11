@@ -282,4 +282,25 @@ describe('/security/ban-appeals — custom form editor', () => {
 		expect(Object.keys(en).sort()).toEqual(Object.keys(fr).sort());
 		expect(Object.keys(en).length).toBeGreaterThan(0);
 	});
+
+	// G14 — the built-in-pages language "Apply" button (#422) is disabled while
+	// the <select> still matches the persisted language, enables on a real
+	// change, and persists the chosen language on click. Guards the cosmetic
+	// fix: the button was an undefined-token string that rendered as plain text
+	// and was never gated on the language actually changing.
+	it('G_language_apply_disabled_until_changed', async () => {
+		await openTemplateTab();
+		const apply = await screen.findByRole('button', { name: /Apply language/ });
+		// Loaded language is 'en' and the select still shows 'en' → no change.
+		expect(apply).toBeDisabled();
+
+		const select = screen.getByRole('combobox', { name: /Built-in pages language/ });
+		await fireEvent.change(select, { target: { value: 'fr' } });
+		await waitFor(() => expect(apply).not.toBeDisabled());
+
+		await fireEvent.click(apply);
+		await waitFor(() =>
+			expect(api.putBanAppealTemplate).toHaveBeenCalledWith('', '', '', 'fr')
+		);
+	});
 });
