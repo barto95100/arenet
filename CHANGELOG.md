@@ -12,6 +12,39 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+## [2.95.1] - 2026-12-15
+
+Build-toolchain maintenance only — no change to the shipped binary's runtime
+behaviour. Node.js is a build-time dependency (the SvelteKit frontend is
+compiled and embedded via `embed.FS`) and is not present at runtime, so the
+items below affect the build host and CI only.
+
+### Security
+
+- **Frontend dependency audit — bounded `npm audit fix` (#445)** — a bounded
+  (no `--force`, semver-respecting) audit fix on the embedded frontend's
+  dependency tree takes the advisory count from 14 to 5, with 0 critical
+  remaining. The transitive upgrades include `undici`, `vite`, `nanoid`,
+  `browserslist`, `source-map-js` and `devalue`; the change is lockfile-only
+  and leaves every `package.json` range untouched. The 5 remaining advisories
+  are all in `@sveltejs/kit` / `@sveltejs/adapter-static` server-runtime code
+  paths that are not reachable in Arenet's static (`adapter-static`) build;
+  clearing them requires a SemVer-major migration tracked in #444 (SvelteKit
+  2 → 3), targeted for v2.96.0.
+
+### Changed
+
+- **Docker release actions bumped to Node 24 runtime majors (#445)** — the
+  release workflow's `docker/setup-buildx-action` (v3 → v4),
+  `docker/login-action` (v3 → v4) and `docker/build-push-action` (v6 → v7) now
+  run on the Node 24 action runtime, clearing the Node 20 deprecation warning.
+  No action inputs or behaviour changed; the bump was validated end to end on
+  the v2.95.1 release build (both native runners and the multi-arch manifest).
+- **Node 24 build toolchain pinned (#445)** — `web/frontend/.nvmrc` pins Node
+  24 and an advisory `engines` field (`"node": ">=24"`, warn-only, no
+  `engine-strict`) is declared on the frontend package; CI keeps its floating
+  `node-version: '24'`.
+
 ## [2.95.0] - 2026-12-11
 
 ### Security
@@ -526,7 +559,8 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
   collapsed rows before the counted table)
   ([#352](https://github.com/barto95100/arenet/pull/352)).
 
-[Unreleased]: https://github.com/barto95100/arenet/compare/v2.95.0...HEAD
+[Unreleased]: https://github.com/barto95100/arenet/compare/v2.95.1...HEAD
+[2.95.1]: https://github.com/barto95100/arenet/compare/v2.95.0...v2.95.1
 [2.95.0]: https://github.com/barto95100/arenet/compare/v2.94.0...v2.95.0
 [2.94.0]: https://github.com/barto95100/arenet/compare/v2.93.1...v2.94.0
 [2.93.1]: https://github.com/barto95100/arenet/compare/v2.93.0...v2.93.1
