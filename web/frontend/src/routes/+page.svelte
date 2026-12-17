@@ -8,7 +8,7 @@
 	import { goto } from '$app/navigation';
 
 	onMount(() => {
-		goto('/routes', { replaceState: true });
+		goto('/routes', { replace: true });
 	});
 </script>
 

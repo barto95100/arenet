@@ -21,7 +21,7 @@
 	import { goto } from '$app/navigation';
 
 	onMount(() => {
-		void goto('/users', { replaceState: true });
+		void goto('/users', { replace: true });
 	});
 </script>
 

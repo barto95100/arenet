@@ -12,6 +12,47 @@ Each release below mirrors its GitHub release notes and git tag. Older releases
 
 ## [Unreleased]
 
+## [2.96.0] - 2026-12-17
+
+SvelteKit 2 → 3 frontend migration (#444). Like v2.95.1 this is build-time
+only: the SvelteKit frontend is compiled and embedded via `embed.FS`, Node is
+not present at runtime, and the shipped binary's runtime behaviour is
+unchanged — same static SPA (`adapter-static`, `200.html` fallback), same
+embedded output, same Go `spaHandler` routing and asset serving (verified by a
+local smoke: deep-links `/routes`, `/security/decisions`, `/observability` and
+`/admin/users` all resolve to the SPA shell).
+
+### Security
+
+- **Frontend advisory count to 0 (#444, #445)** — the migration and a bounded
+  set of security bumps clear every remaining `npm audit` advisory (previously
+  6: one high + five moderate). `@sveltejs/kit` 3.x clears the high (nine
+  server-runtime advisories unreachable in the static build) and the
+  `@sveltejs/adapter-static` moderate; `vitest` / `@vitest/coverage-v8`
+  4.1.12 clear the `@vitest/mocker` path-traversal and code-injection
+  advisories; `semver` is pinned `>=7.8.6` (ReDoS) via an override. `npm audit`
+  now reports 0 vulnerabilities.
+
+### Changed
+
+- **SvelteKit 2 → 3 migration (#444)** — `@sveltejs/kit` 2.57 → 3.5.3,
+  `@sveltejs/adapter-static` 3 → 4.0.1, `svelte` → 5.61.1, and the new kit 3
+  peer `@opentelemetry/api` added explicitly. Project config moved from
+  `svelte.config.js` (removed) into the `sveltekit()` plugin in
+  `vite.config.ts`; `tsconfig.json` now extends `$app/tsconfig`. The `goto`
+  `replaceState` option was renamed to `replace`. `vite` and
+  `@sveltejs/vite-plugin-svelte` already satisfied the kit 3 peers and were
+  left untouched.
+- **`$lib` alias bridged via the deprecated `alias` option (#444, #447)** — kit
+  3 no longer generates the `$lib` alias automatically. It is restored through
+  the kit `alias` plugin option so the existing imports resolve unchanged; this
+  option is deprecated in kit 3 (build warning, does not fail CI). Migrating the
+  imports to the sanctioned `#lib` subpath imports is tracked in #447.
+- **Obsolete `cookie` dependency override dropped (#444)** — it pinned `cookie`
+  to 0.7.2 tree-wide, but kit 3 depends on `cookie` 2.x (and its named exports);
+  2.x is well past the advisory the override originally guarded, and kit 3 is
+  its only consumer.
+
 ## [2.95.1] - 2026-12-15
 
 Build-toolchain maintenance only — no change to the shipped binary's runtime
@@ -559,7 +600,8 @@ items below affect the build host and CI only.
   collapsed rows before the counted table)
   ([#352](https://github.com/barto95100/arenet/pull/352)).
 
-[Unreleased]: https://github.com/barto95100/arenet/compare/v2.95.1...HEAD
+[Unreleased]: https://github.com/barto95100/arenet/compare/v2.96.0...HEAD
+[2.96.0]: https://github.com/barto95100/arenet/compare/v2.95.1...v2.96.0
 [2.95.1]: https://github.com/barto95100/arenet/compare/v2.95.0...v2.95.1
 [2.95.0]: https://github.com/barto95100/arenet/compare/v2.94.0...v2.95.0
 [2.94.0]: https://github.com/barto95100/arenet/compare/v2.93.1...v2.94.0
