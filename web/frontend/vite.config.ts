@@ -61,7 +61,17 @@ export default defineConfig({
 			},
 			adapter: adapter({
 				fallback: '200.html'
-			})
+			}),
+			// SvelteKit 3 no longer generates the $lib alias automatically.
+			// This `alias` option restores it (matches $lib and $lib/*), so the
+			// existing ~960 `$lib/...` imports keep resolving unchanged.
+			// NOTE: `alias` is deprecated in kit 3 and will be removed in a
+			// future major; it emits a `config_option_deprecated_alias` build
+			// warning (does not fail CI). Migrating these imports to the
+			// sanctioned `#lib` subpath imports is tracked in issue #447.
+			alias: {
+				$lib: 'src/lib'
+			}
 		})
 	],
 	define: {

@@ -9,8 +9,9 @@
 		"src",
 		"vite.config.ts"
 	]
-	// Path aliases are handled by https://svelte.dev/docs/kit/configuration#alias
-	// except $lib which is handled by https://svelte.dev/docs/kit/configuration#files
+	// Path aliases (including $lib) are declared via the deprecated kit
+	// `alias` option in vite.config.ts and reflected into the generated
+	// $app/tsconfig paths. Migration to #lib subpath imports: issue #447.
 	//
 	// To make changes to top-level options such as include and exclude, we recommend extending
 	// the generated config; see https://svelte.dev/docs/kit/configuration#typescript
