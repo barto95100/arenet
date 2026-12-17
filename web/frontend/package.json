@@ -18,11 +18,12 @@
 		"test:coverage": "vitest run --coverage"
 	},
 	"overrides": {
-		"cookie": "^0.7.2"
+		"cookie": "^0.7.2",
+		"semver": "^7.8.6"
 	},
 	"devDependencies": {
 		"@fontsource/geist-mono": "^5.2.8",
-		"@sveltejs/adapter-static": "^3.0.10",
+		"@sveltejs/adapter-static": "^3.0.11",
 		"@sveltejs/kit": "^2.57.0",
 		"@sveltejs/vite-plugin-svelte": "^7.0.0",
 		"@testing-library/jest-dom": "^6.9.1",
@@ -31,7 +32,7 @@
 		"@types/d3": "^7.4.3",
 		"@types/node": "^25.9.1",
 		"@types/topojson-client": "^3.1.5",
-		"@vitest/coverage-v8": "^4.1.6",
+		"@vitest/coverage-v8": "^4.1.12",
 		"autoprefixer": "^10.5.0",
 		"jsdom": "^29.1.1",
 		"postcss": "^8.5.14",
@@ -40,7 +41,7 @@
 		"tailwindcss": "^3.4.19",
 		"typescript": "^6.0.2",
 		"vite": "^8.0.7",
-		"vitest": "^4.1.6"
+		"vitest": "^4.1.12"
 	},
 	"dependencies": {
 		"@codemirror/autocomplete": "^6.20.3",
