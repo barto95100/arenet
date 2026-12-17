@@ -22,7 +22,7 @@
 	import { goto } from '$app/navigation';
 
 	onMount(() => {
-		void goto('/dashboard', { replaceState: true });
+		void goto('/dashboard', { replace: true });
 	});
 </script>
 
