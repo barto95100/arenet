@@ -3,7 +3,9 @@
 // Licensed under the GNU AGPL v3 or later. See LICENSE.
 
 import { execSync } from 'node:child_process';
+import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vite';
 
 // Resolve the project version at build/dev startup (Step F Chunk 6.3).
@@ -47,7 +49,21 @@ const APP_VERSION = resolveAppVersion();
 // (the default since Step D). Change the target here if you run the
 // binary on a different port.
 export default defineConfig({
-	plugins: [sveltekit()],
+	// SvelteKit 3 no longer reads svelte.config.js — project config
+	// (preprocess, compilerOptions, adapter) is passed to the plugin here.
+	plugins: [
+		sveltekit({
+			preprocess: vitePreprocess(),
+			compilerOptions: {
+				// Force runes mode for the project, except for libraries.
+				runes: ({ filename }) =>
+					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
+			},
+			adapter: adapter({
+				fallback: '200.html'
+			})
+		})
+	],
 	define: {
 		// Inlined at build time: every reference to
 		// import.meta.env.VITE_APP_VERSION in the source becomes a
